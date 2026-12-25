@@ -159,6 +159,8 @@ let map, baseLayerObj = null, currentLayer = null, activeRegionId = null;
 let geeLayer = null, eeReady = false;
 let baseErr = 0, baseOk = 0, toastTimer = null;
 let expiryTimer = null, sessionExpiresAt = 0;
+let layerBusy = false;
+let loadSeq = 0;
 const TOKEN_KEY = 'gee-token-v1';   // kept apart from `state` so it is never exported
 
 function toast(msg, ms = 6000){
@@ -201,16 +203,35 @@ function refreshEnv(){
 const CONFIG = { clientId: '661288150280-n34i1p02hje5anpe68p2q0dve60v5hh4.apps.googleusercontent.com', projectId: '' };
 
 function applyConfig(){
-  if (CONFIG.clientId && !state.clientId) state.clientId = CONFIG.clientId;
-  if (CONFIG.projectId && !state.projectId) state.projectId = CONFIG.projectId;
-  if (CONFIG.clientId) $('#btnSetup').hidden = true;
+  let changed = false;
+  // مقدار داخل کد بر Client ID قدیمیِ ذخیره‌شده یا لینک دعوت اولویت دارد،
+  // مگر کاربر خودش در تنظیمات مقدار را دستی تغییر داده باشد.
+  if (CONFIG.clientId && !state.clientManual && state.clientId !== CONFIG.clientId){
+    state.clientId = CONFIG.clientId;
+    changed = true;
+  }
+  if (CONFIG.projectId && !state.projectManual && state.projectId !== CONFIG.projectId){
+    state.projectId = CONFIG.projectId;
+    changed = true;
+  }
+  if (changed) save();
+  // دکمهٔ راه‌اندازی همیشه در دسترس باشد تا در صورت نیاز کاربر بتواند مقدار را اصلاح کند.
+  const btnSetup = $('#btnSetup');
+  if (btnSetup) btnSetup.hidden = false;
 }
 function readInvite(){
   const q = new URLSearchParams(location.hash.slice(1));
   const c = q.get('cid'), p = q.get('pid');
   let changed = false;
-  if (c && /^[\w-]+\.apps\.googleusercontent\.com$/.test(c)){ state.clientId = c; changed = true; }
-  if (p){ state.projectId = p; changed = true; }
+  // اگر Client ID در کد تعریف شده، لینک دعوت نباید آن را کنار بزند.
+  if (c && !CONFIG.clientId && /^[\w-]+\.apps\.googleusercontent\.com$/.test(c) && state.clientId !== c){
+    state.clientId = c;
+    changed = true;
+  }
+  if (p && !CONFIG.projectId && state.projectId !== p){
+    state.projectId = p;
+    changed = true;
+  }
   if (changed) save();
 }
 function copyInvite(){
@@ -368,9 +389,45 @@ function loadRegion(id){
 }
 function deleteRegion(id){
   if (!confirm('این ناحیه حذف شود؟')) return;
+  const wasActive = activeRegionId === id;
   state.regions = state.regions.filter(x => x.id !== id);
-  if (activeRegionId === id) activeRegionId = null;
-  persistDraft(); renderRegionList();
+  if (wasActive){
+    activeRegionId = null;
+    if (currentLayer){ try { map.removeLayer(currentLayer); } catch(_){} currentLayer = null; }
+    $('#regionName').value = '';
+  }
+  persistDraft(); renderRegionList(); updateButtons();
+  setStatus('ناحیه حذف شد');
+}
+
+/* ---------- Import/Export validation ---------- */
+function isFiniteNum(n){ return typeof n === 'number' && isFinite(n); }
+function validPosition(p){
+  return Array.isArray(p) && p.length >= 2 && isFiniteNum(p[0]) && isFiniteNum(p[1]) &&
+         p[0] >= -180 && p[0] <= 180 && p[1] >= -90 && p[1] <= 90;
+}
+function validRing(r){ return Array.isArray(r) && r.length >= 4 && r.every(validPosition); }
+function validPolygonCoords(c){ return Array.isArray(c) && c.length >= 1 && c.every(validRing); }
+function validGeometry(g){
+  if (!g || typeof g !== 'object') return false;
+  if (g.type === 'Polygon') return validPolygonCoords(g.coordinates);
+  if (g.type === 'MultiPolygon') return Array.isArray(g.coordinates) && g.coordinates.length >= 1 && g.coordinates.every(validPolygonCoords);
+  return false;
+}
+function sanitizeRegion(r, index){
+  if (!r || typeof r !== 'object') return null;
+  if (!validGeometry(r.geojson)) return null;
+  const gj = JSON.parse(JSON.stringify(r.geojson));
+  const closeRings = rings => rings.forEach(ring => {
+    const a = ring[0], b = ring[ring.length - 1];
+    if (!a || !b) return;
+    if (a[0] !== b[0] || a[1] !== b[1]) ring.push([a[0], a[1]]);
+  });
+  if (gj.type === 'Polygon') closeRings(gj.coordinates);
+  else gj.coordinates.forEach(poly => closeRings(poly));
+  const name = (typeof r.name === 'string' && r.name.trim()) ? r.name.trim().slice(0, 120) : ('ناحیه ' + (index + 1));
+  const id = (typeof r.id === 'string' && r.id.trim()) ? r.id.trim().slice(0, 80) : ('r_' + Date.now() + '_' + index);
+  return { id, name, geojson: gj };
 }
 
 /* ---------- Draft (unsaved work) ---------- */
@@ -421,6 +478,17 @@ function errMsg(err){
   if (!err) return 'نامشخص';
   if (typeof err === 'string') return err;
   return err.message || err.reason || (err.details && JSON.stringify(err.details)) || JSON.stringify(err);
+}
+function friendlyGeeError(err){
+  const raw = errMsg(err);
+  if (/[\u0600-\u06FF]/.test(raw)) return raw;
+  if (/no images|empty|not found|no data|collection.*empty|reduce.*empty|image.*not found/i.test(raw))
+    return 'تصویری برای این بازه و فیلترهای انتخابی پیدا نشد. بازهٔ تاریخ یا حد ابر را تغییر دهید.';
+  if (/permission|not authorized|unauthorized|401|403|invalid credentials|token/i.test(raw))
+    return 'دسترسی به Earth Engine برقرار نیست. لطفاً دوباره وارد شوید.';
+  if (/timeout|timed out/i.test(raw))
+    return 'پاسخی از GEE نیامد. اتصال اینترنت یا VPN را بررسی کنید.';
+  return 'خطا در دریافت تصویر از GEE: ' + raw;
 }
 function withTimeout(p, ms, msg){
   return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
@@ -484,6 +552,8 @@ function connectOAuth(){
   }).requestAccessToken({ prompt: '' });   // ask for consent only when Google needs it
 }
 function disconnectGEE(){
+  loadSeq++;                 // invalidate any in-flight layer request
+  layerBusy = false;
   eeReady = false;
   clearTimeout(expiryTimer);
   dropSession();
@@ -503,66 +573,113 @@ const CLOUD_MASKS = {
 };
 async function showGeeLayer(){
   if (!eeReady){ toast('اول به GEE وصل شو'); return; }
+  if (layerBusy) return;
   if (!currentLayer){ toast('اول یک ناحیه رسم یا انتخاب کن'); return; }
-  const key = $('#dataset').value, ds = DATASETS[key];
+  const key = state.dataset, ds = DATASETS[key];
   if (!ds) return;
   const problem = dateProblem(ds);
   if (problem){ toast(problem); return; }
+
+  const mySeq = ++loadSeq;
+  const layerAtStart = currentLayer;
+  layerBusy = true;
+  updateButtons();
   setStatus('ساخت لایه...');
+
   try {
     const geom = layerToGeoJSON(currentLayer);
+    const geomKey = JSON.stringify(geom);
     const region = ee.Geometry(geom);
-    let img;
+    let img, col = null;
+
     if (ds.image) img = ee.Image(ds.image);
     else if (ds.mosaic) img = ee.ImageCollection(ds.mosaic).first();
     else {
-      let col = ee.ImageCollection(ds.collection).filterBounds(region).filterDate(state.dateFrom, ee.Date(state.dateTo).advance(1, 'day'));
+      col = ee.ImageCollection(ds.collection)
+        .filterBounds(region)
+        .filterDate(state.dateFrom, ee.Date(state.dateTo).advance(1, 'day'));
+
       if (key === 's1') col = col
         .filter(ee.Filter.eq('instrumentMode', 'IW'))
         .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VV'))
         .select('VV');
+
       if (ds.cloudField) col = col.filter(ee.Filter.lte(ds.cloudField, state.cloudMax));
       if (ds.mask) col = col.map(CLOUD_MASKS[ds.mask]);
+
+      // Check emptiness first so the user gets a clear message instead of a raw GEE error.
+      let count = null;
+      try { count = await withTimeout(col.size().getInfo(), 30000, 'timeout'); } catch(_){}
+      if (mySeq !== loadSeq || !eeReady) return;
+      if (count === 0){
+        setStatus('تصویری پیدا نشد');
+        toast('تصویری برای این بازه و فیلترهای انتخابی پیدا نشد. بازهٔ تاریخ یا حد ابر را تغییر دهید.');
+        return;
+      }
+
       img = col.median();
       if (ds.index) img = img.normalizedDifference(ds.index);
     }
+
     img = img.clip(region);
+
+    const visParams = Object.assign({}, ds.bands ? { bands: ds.bands } : {}, ds.vis);
+    if (ds.vis && ds.vis.palette) visParams.palette = ds.vis.palette.join(',');
+
     const mapId = await withTimeout(new Promise((res, rej) => {
-      img.getMapId(Object.assign(ds.bands ? { bands: ds.bands } : {}, ds.vis, ds.vis.palette ? { palette: ds.vis.palette.join(',') } : {}), (data, e) => e ? rej(new Error(e)) : res(data));
+      img.getMapId(visParams, (data, e) => e ? rej(e) : res(data));
     }), 60000, 'پاسخی از GEE نیامد (شاید تصویری پیدا نشد)');
+
+    if (mySeq !== loadSeq || !eeReady) return;
+    if (!currentLayer || currentLayer !== layerAtStart) return;
+    try {
+      if (JSON.stringify(layerToGeoJSON(currentLayer)) !== geomKey) return;
+    } catch(_){ return; }
+
     if (!mapId || !mapId.mapid) throw new Error('تصویری برای این بازه/فیلتر پیدا نشد');
+
     let url = mapId.urlFormat;
     if (!url){
       url = `https://earthengine.googleapis.com/v1/${mapId.mapid}/tiles/{z}/{x}/{y}`;
       if (mapId.token) url += '?token=' + encodeURIComponent(mapId.token);
     }
+
     clearGeeLayer();
     geeLayer = L.tileLayer(url, { attribution:'GEE', maxZoom:19 }).addTo(map);
     geeLayer.on('tileerror', () => toast('تایل‌های لایهٔ GEE بارگذاری نشد؛ URL/توکن را بررسی کن'));
     try { currentLayer.bringToFront(); } catch(_){}
-    $('#btnClearLayer').disabled = false;
+
     state.layerShown = true; save();
     setStatus('لایه نمایش داده شد');
   } catch(err){
+    if (mySeq !== loadSeq || !eeReady) return;
     console.error(err);
     setStatus('خطا در ساخت لایه');
-    toast('خطا: ' + errMsg(err));
+    toast(friendlyGeeError(err));
+  } finally {
+    if (mySeq === loadSeq){
+      layerBusy = false;
+      updateButtons();
+    }
   }
 }
 function clearGeeLayer(){
   if (geeLayer){ map.removeLayer(geeLayer); geeLayer = null; }
-  $('#btnClearLayer').disabled = true;
   state.layerShown = false; save();
+  updateButtons();
 }
 function updateButtons(){
   $('#btnSave').disabled = !currentLayer;
-  $('#btnShowLayer').disabled = !(eeReady && currentLayer);
+  const showBtn = $('#btnShowLayer');
+  showBtn.disabled = !(eeReady && currentLayer) || layerBusy;
+  showBtn.textContent = layerBusy ? 'در حال ساخت…' : 'نمایش تصویر';
+  $('#btnClearLayer').disabled = !geeLayer || layerBusy;
 }
 
 /* ---------- Events ---------- */
 function wireEvents(){
-  $('#projectId').oninput = e => { state.projectId = e.target.value; save(); };
-  $('#clientId').oninput = e => { state.clientId = e.target.value.trim(); save(); };
+  $('#projectId').oninput = e => { state.projectId = e.target.value; state.projectManual = true; save(); };
+  $('#clientId').oninput = e => { state.clientId = e.target.value.trim(); state.clientManual = true; save(); };
   $('#btnSetup').onclick = () => $('#setup').showModal();
   $('#btnShare').onclick = copyInvite;
 
@@ -581,17 +698,66 @@ function wireEvents(){
     if (btn.dataset.a === 'del') deleteRegion(id);
   };
   $('#btnExport').onclick = () => {
+    // فقط نواحی ذخیره‌شده خروجی گرفته می‌شوند؛ تنظیمات حساس (Project ID / Client ID) صادر نمی‌شوند.
+    const payload = { version: 1, regions: state.regions };
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type:'application/json' }));
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' }));
     a.download = 'gee-regions.json'; a.click();
   };
   $('#btnImport').onclick = () => $('#importFile').click();
   $('#importFile').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
     try {
-      const d = JSON.parse(await e.target.files[0].text());
-      if (Array.isArray(d.regions)){ state.regions = d.regions; save(); renderRegionList(); toast('نواحی وارد شد'); }
-      else alert('فایل معتبر نیست');
-    } catch(_){ alert('فایل معتبر نیست'); }
+      const d = JSON.parse(await file.text());
+      const arr = Array.isArray(d) ? d : (d && Array.isArray(d.regions) ? d.regions : null);
+      if (!arr) throw new Error('bad');
+
+      const valid = [];
+      const seenIds = new Set();
+      let skipped = 0;
+
+      arr.forEach((r, i) => {
+        const reg = sanitizeRegion(r, i);
+        if (!reg){ skipped++; return; }
+        if (seenIds.has(reg.id)){
+          reg.id = 'r_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2, 6);
+        }
+        seenIds.add(reg.id);
+        valid.push(reg);
+      });
+
+      if (!valid.length){
+        alert('هیچ ناحیهٔ معتبری در فایل پیدا نشد.');
+        return;
+      }
+
+      if (state.regions.length && !confirm('نواحی فعلی جایگزین شوند؟ (' + valid.length + ' ناحیه وارد می‌شود)')){
+        return;
+      }
+
+      const prevActive = activeRegionId;
+      state.regions = valid;
+      save();
+      renderRegionList();
+
+      if (prevActive){
+        if (valid.some(r => r.id === prevActive)){
+          loadRegion(prevActive);   // refresh geometry/name from the imported file
+        } else {
+          activeRegionId = null;
+          if (currentLayer){ try { map.removeLayer(currentLayer); } catch(_){} currentLayer = null; }
+          $('#regionName').value = '';
+          persistDraft(); updateButtons();
+        }
+      } else {
+        persistDraft(); updateButtons();
+      }
+
+      toast('نواحی وارد شد' + (skipped ? ' — ' + skipped + ' مورد نامعتبر رد شد' : ''));
+    } catch(_){
+      alert('فایل معتبر نیست');
+    }
     e.target.value = '';
   };
 
