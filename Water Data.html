@@ -22,6 +22,7 @@ section,#side>details{padding:14px 16px;border-bottom:1px solid var(--line)}
 h2{font-size:15px;font-weight:800;margin-bottom:6px}
 label{display:block;font-size:12px;color:var(--muted);margin-top:8px}
 input,select{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;font-size:14px;background:#fff;color:var(--ink)}
+input[type=checkbox],input[type=radio]{width:auto;padding:0}
 button{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:#fff;color:var(--ink);cursor:pointer;font-size:13px}
 button.main{background:var(--water);border-color:var(--water);color:#fff;font-weight:600}
 button.wide{width:100%;margin-top:10px;padding:12px}
@@ -31,8 +32,12 @@ button[hidden]{display:none}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .help{font-size:12px;color:var(--muted)}
 .banner{border-radius:8px;padding:8px 10px;font-size:12px;background:#fff4e0;margin-top:8px}
-.region-item{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
-.region-item .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.region-item,.task-item{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0;font-size:12px}
+.region-item .name,.task-item .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-item .state{font-weight:600;font-size:11px}
+.state-COMPLETED{color:var(--ok)}
+.state-FAILED,.state-CANCELLED{color:#c0392b}
+.state-RUNNING,.state-SUBMITTED,.state-READY{color:var(--water)}
 summary{cursor:pointer;font-weight:600}
 dialog{margin:auto;width:min(520px,94vw);max-height:90vh;border:0;border-radius:14px;padding:18px;color:var(--ink)}
 dialog::backdrop{background:#0009}
@@ -40,8 +45,17 @@ ol{padding-right:20px;font-size:13px}li{margin-bottom:8px}a{color:var(--water)}
 code{direction:ltr;display:inline-block;background:var(--bg);padding:2px 6px;border-radius:4px;word-break:break-all}
 .layer-ctl{background:#fff;border-radius:8px;padding:4px;box-shadow:0 1px 4px #0005;direction:rtl}
 .layer-ctl select{width:140px;padding:2px;font-size:11px}
-.layer-ctl .op{display:none}
+.layer-ctl .op{
+  display:flex;align-items:center;gap:6px;
+  padding-top:4px;margin-top:4px;
+  border-top:1px solid var(--line);
+}
+.layer-ctl .op input[type=range]{width:120px}
+.layer-ctl .op span{font-size:11px;color:var(--muted);min-width:34px}
 #toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--deep);color:#fff;padding:8px 14px;border-radius:8px;z-index:5000;display:none;width:max-content;max-width:90vw}
+.checkbox-row{display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:0;font-size:13px;color:var(--ink)}
+.checkbox-row input{flex:none}
+.divider{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 @media(max-width:800px){html,body{height:auto}body{display:block}main{display:block}#map{height:55vh}#side{border:0}}
 </style>
 </head>
@@ -80,6 +94,60 @@ code{direction:ltr;display:inline-block;background:var(--bg);padding:2px 6px;bor
   <button id="btnShowLayer" class="main wide" disabled>نمایش تصویر</button>
   <button id="btnClearLayer" class="wide" disabled>حذف تصویر</button>
 </section>
+<section>
+  <h2>۴. دریافت داده</h2>
+
+  <button id="btnCheckScenes" class="wide">بررسی تعداد تصاویر</button>
+  <div id="sceneInfo" class="help" style="margin-top:6px"></div>
+
+  <div class="divider">
+    <label class="checkbox-row">
+      <input type="checkbox" id="waterMask">
+      اعمال ماسک آب (فقط پیکسل‌های آب)
+    </label>
+    <div id="waterMaskNote" class="help"></div>
+    <div id="waterThresholdBox" style="display:none;margin-top:6px">
+      <label for="waterThreshold">آستانهٔ شاخص آب: <output id="waterThresholdOut">0.00</output></label>
+      <input type="range" id="waterThreshold" min="-0.5" max="0.5" step="0.01" value="0">
+      <div class="help">پیکسل‌هایی که شاخص آب آن‌ها بیشتر از این مقدار است، «آب» در نظر گرفته می‌شوند.</div>
+    </div>
+  </div>
+
+  <div class="divider">
+    <label style="margin-top:0">مقصد خروجی</label>
+    <div style="display:flex;gap:8px">
+      <label class="checkbox-row" style="flex:1;font-size:13px">
+        <input type="radio" name="dest" value="download" checked>
+        دانلود مستقیم
+      </label>
+      <label class="checkbox-row" style="flex:1;font-size:13px">
+        <input type="radio" name="dest" value="drive">
+        Google Drive
+      </label>
+    </div>
+    <div id="destHint" class="help" style="margin-top:4px"></div>
+    <div id="driveOpts" style="display:none;margin-top:6px">
+      <label for="driveFolder">پوشه در Drive</label>
+      <input id="driveFolder" dir="ltr" value="GEE_Water" placeholder="GEE_Water">
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:10px">
+    <button id="btnExportImage" disabled>خروجی تصویر</button>
+    <button id="btnExportTable" disabled>خروجی جدول</button>
+  </div>
+  <div class="help" style="margin-top:6px">
+    خروجی تصویر: GeoTIFF — خروجی جدول: CSV نمونه‌برداری‌شده
+  </div>
+
+  <div class="divider">
+    <div style="display:flex;align-items:center;gap:8px">
+      <span style="font-weight:600;font-size:13px;flex:1">تسک‌های صادراتی</span>
+      <button id="btnRefreshTasks" style="padding:4px 10px;font-size:12px">بروزرسانی</button>
+    </div>
+    <div id="taskList" style="margin-top:6px"><div class="help">اتصال به GEE لازم است.</div></div>
+  </div>
+</section>
 <details>
   <summary>تنظیمات نقشه پایه</summary>
   <label for="baseLayerSide">منبع</label><select id="baseLayerSide"></select>
@@ -108,21 +176,21 @@ const $ = s => document.querySelector(s);
 const KEY = 'gee-region-v4';
 
 const DATASETS = {
-  s2:  { label:'Sentinel-2 SR (۱۰م، نوری)', from:'2017-03-28', collection:'COPERNICUS/S2_SR_HARMONIZED', bands:['B4','B3','B2'], vis:{min:0,max:3000}, mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE' },
-  l8:  { label:'Landsat 8 (۳۰م، نوری)',     from:'2013-03-18', collection:'LANDSAT/LC08/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, mask:'landsat', cloudField:'CLOUD_COVER' },
-  l9:  { label:'Landsat 9 (۳۰م، نوری)',     from:'2021-10-31', collection:'LANDSAT/LC09/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, mask:'landsat', cloudField:'CLOUD_COVER' },
-  l7:  { label:'Landsat 7 (۳۰م، نوری)',     from:'1999-05-28', to:'2024-01-19', collection:'LANDSAT/LE07/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, mask:'landsat', cloudField:'CLOUD_COVER' },
-  l5:  { label:'Landsat 5 (۳۰م، نوری)',     from:'1984-03-16', to:'2012-05-05', collection:'LANDSAT/LT05/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, mask:'landsat', cloudField:'CLOUD_COVER' },
-  s2nir:  { label:'Sentinel-2 رنگ کاذب', from:'2017-03-28', collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', bands:['B8','B4','B3'], vis:{min:0,max:4000} },
-  ndwi:   { label:'شاخص آب NDWI', from:'2017-03-28', collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B3','B8'], vis:{min:-0.5,max:0.5,palette:['8c510a','f5f5f5','08519c']} },
-  mndwi:  { label:'شاخص آب MNDWI', from:'2017-03-28', collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B3','B11'], vis:{min:-0.5,max:0.5,palette:['8c510a','f5f5f5','08519c']} },
-  ndci:   { label:'شاخص کلروفیل NDCI', from:'2017-03-28', collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B5','B4'], vis:{min:-0.2,max:0.4,palette:['2c7bb6','ffffbf','1a9641']} },
-  ndti:   { label:'شاخص کدورت NDTI', from:'2017-03-28', collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B4','B3'], vis:{min:-0.5,max:0.5,palette:['8c510a','f5f5f5','08519c']} },
-  ndvi:   { label:'پوشش گیاهی NDVI', from:'2017-03-28', collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B8','B4'], vis:{min:0,max:0.8,palette:['a6611a','ffffbf','1a9641']} },
-  jrc:    { label:'آب سطحی تاریخی JRC', image:'JRC/GSW1_4/GlobalSurfaceWater', bands:['occurrence'], vis:{min:0,max:100,palette:['ffffff','0000ff']} },
-  dem:    { label:'ارتفاع SRTM', image:'USGS/SRTMGL1_003', bands:['elevation'], vis:{min:0,max:4000,palette:['1a9850','fee08b','8c510a','ffffff']} },
-  cover:  { label:'کاربری اراضی ESA', mosaic:'ESA/WorldCover/v200', bands:['Map'], vis:{} },
-  s1:  { label:'Sentinel-1 GRD (راداری)',   from:'2014-10-03', collection:'COPERNICUS/S1_GRD',           bands:['VV'],                         vis:{min:-20,max:0},      cloudField:null }
+  s2:  { label:'Sentinel-2 SR (۱۰م، نوری)', from:'2017-03-28', scale:10, collection:'COPERNICUS/S2_SR_HARMONIZED', bands:['B4','B3','B2'], vis:{min:0,max:3000}, mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE' },
+  l8:  { label:'Landsat 8 (۳۰م، نوری)',     from:'2013-03-18', scale:30, collection:'LANDSAT/LC08/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, mask:'landsat', cloudField:'CLOUD_COVER' },
+  l9:  { label:'Landsat 9 (۳۰م، نوری)',     from:'2021-10-31', scale:30, collection:'LANDSAT/LC09/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, mask:'landsat', cloudField:'CLOUD_COVER' },
+  l7:  { label:'Landsat 7 (۳۰م، نوری)',     from:'1999-05-28', to:'2024-01-19', scale:30, collection:'LANDSAT/LE07/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, mask:'landsat', cloudField:'CLOUD_COVER' },
+  l5:  { label:'Landsat 5 (۳۰م، نوری)',     from:'1984-03-16', to:'2012-05-05', scale:30, collection:'LANDSAT/LT05/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, mask:'landsat', cloudField:'CLOUD_COVER' },
+  s2nir:  { label:'Sentinel-2 رنگ کاذب', from:'2017-03-28', scale:10, collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', bands:['B8','B4','B3'], vis:{min:0,max:4000} },
+  ndwi:   { label:'شاخص آب NDWI', from:'2017-03-28', scale:10, collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B3','B8'], vis:{min:-0.5,max:0.5,palette:['8c510a','f5f5f5','08519c']} },
+  mndwi:  { label:'شاخص آب MNDWI', from:'2017-03-28', scale:10, collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B3','B11'], vis:{min:-0.5,max:0.5,palette:['8c510a','f5f5f5','08519c']} },
+  ndci:   { label:'شاخص کلروفیل NDCI', from:'2017-03-28', scale:10, collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B5','B4'], vis:{min:-0.2,max:0.4,palette:['2c7bb6','ffffbf','1a9641']} },
+  ndti:   { label:'شاخص کدورت NDTI', from:'2017-03-28', scale:10, collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B4','B3'], vis:{min:-0.5,max:0.5,palette:['8c510a','f5f5f5','08519c']} },
+  ndvi:   { label:'پوشش گیاهی NDVI', from:'2017-03-28', scale:10, collection:'COPERNICUS/S2_SR_HARMONIZED', mask:'s2', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B8','B4'], vis:{min:0,max:0.8,palette:['a6611a','ffffbf','1a9641']} },
+  jrc:    { label:'آب سطحی تاریخی JRC', scale:30, image:'JRC/GSW1_4/GlobalSurfaceWater', bands:['occurrence'], vis:{min:0,max:100,palette:['ffffff','0000ff']} },
+  dem:    { label:'ارتفاع SRTM', scale:30, image:'USGS/SRTMGL1_003', bands:['elevation'], vis:{min:0,max:4000,palette:['1a9850','fee08b','8c510a','ffffff']} },
+  cover:  { label:'کاربری اراضی ESA', scale:10, mosaic:'ESA/WorldCover/v200', bands:['Map'], vis:{} },
+  s1:  { label:'Sentinel-1 GRD (راداری)',   from:'2014-10-03', scale:10, collection:'COPERNICUS/S1_GRD',           bands:['VV'],                         vis:{min:-20,max:0},      cloudField:null }
 };
 
 const BASE_LAYERS = {
@@ -145,23 +213,23 @@ const BASE_LAYERS = {
   darkGray: { label:'Esri Dark Gray', url:'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', attr:'Esri', maxNativeZoom:16, maxZoom:19 },
   dark: { label:'CartoDB Dark', url:'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png', attr:'© CartoDB', subdomains:'abcd', maxZoom:19 },
   voyager: { label:'CartoDB Voyager', url:'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', attr:'© CartoDB', subdomains:'abcd', maxZoom:19 },
-  cyclosm: { label:'CyclOSM', url:'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', attr:'© OpenStreetMap, CyclOSM', subdomains:'abc', maxZoom:19 },
+  cyclosm: { label:'CyclOSM', url:'https://s.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', attr:'© OpenStreetMap, CyclOSM', subdomains:'abc', maxZoom:19 },
   custom:       { label:'آدرس دلخواه (XYZ)',  url:'', attr:'Custom', maxZoom:19 }
 };
 
 let state = {
   projectId:'', clientId:'',
   regions:[], baseLayer:'google', baseOpacity:100, customLayerUrl:'',
-  dataset:'s2', dateFrom:'2024-01-01', dateTo:'2024-12-31', cloudMax:20
+  dataset:'s2', dateFrom:'2024-01-01', dateTo:'2024-12-31', cloudMax:20,
+  waterMask:false, waterThreshold:0,
+  exportDest:'download', driveFolder:'GEE_Water'
 };
 
 let map, baseLayerObj = null, currentLayer = null, activeRegionId = null;
 let geeLayer = null, eeReady = false;
 let baseErr = 0, baseOk = 0, toastTimer = null;
 let expiryTimer = null, sessionExpiresAt = 0;
-let layerBusy = false;
-let loadSeq = 0;
-const TOKEN_KEY = 'gee-token-v1';   // kept apart from `state` so it is never exported
+const TOKEN_KEY = 'gee-token-v1';
 
 function toast(msg, ms = 6000){
   let el = document.getElementById('toast');
@@ -199,39 +267,19 @@ function refreshEnv(){
   $('#btnConnect').disabled = true;
 }
 
-/* این دو مقدار را سازنده سامانه یک بار پر می‌کند (اختیاری) */
 const CONFIG = { clientId: '661288150280-n34i1p02hje5anpe68p2q0dve60v5hh4.apps.googleusercontent.com', projectId: '' };
 
 function applyConfig(){
-  let changed = false;
-  // مقدار داخل کد بر Client ID قدیمیِ ذخیره‌شده یا لینک دعوت اولویت دارد،
-  // مگر کاربر خودش در تنظیمات مقدار را دستی تغییر داده باشد.
-  if (CONFIG.clientId && !state.clientManual && state.clientId !== CONFIG.clientId){
-    state.clientId = CONFIG.clientId;
-    changed = true;
-  }
-  if (CONFIG.projectId && !state.projectManual && state.projectId !== CONFIG.projectId){
-    state.projectId = CONFIG.projectId;
-    changed = true;
-  }
-  if (changed) save();
-  // دکمهٔ راه‌اندازی همیشه در دسترس باشد تا در صورت نیاز کاربر بتواند مقدار را اصلاح کند.
-  const btnSetup = $('#btnSetup');
-  if (btnSetup) btnSetup.hidden = false;
+  if (CONFIG.clientId && !state.clientId) state.clientId = CONFIG.clientId;
+  if (CONFIG.projectId && !state.projectId) state.projectId = CONFIG.projectId;
+  if (CONFIG.clientId) $('#btnSetup').hidden = true;
 }
 function readInvite(){
   const q = new URLSearchParams(location.hash.slice(1));
   const c = q.get('cid'), p = q.get('pid');
   let changed = false;
-  // اگر Client ID در کد تعریف شده، لینک دعوت نباید آن را کنار بزند.
-  if (c && !CONFIG.clientId && /^[\w-]+\.apps\.googleusercontent\.com$/.test(c) && state.clientId !== c){
-    state.clientId = c;
-    changed = true;
-  }
-  if (p && !CONFIG.projectId && state.projectId !== p){
-    state.projectId = p;
-    changed = true;
-  }
+  if (c && /^[\w-]+\.apps\.googleusercontent\.com$/.test(c)){ state.clientId = c; changed = true; }
+  if (p){ state.projectId = p; changed = true; }
   if (changed) save();
 }
 function copyInvite(){
@@ -246,6 +294,10 @@ function load(){
   try { const s = localStorage.getItem(KEY); if (s) Object.assign(state, JSON.parse(s)); } catch(e){}
   if (!Array.isArray(state.regions)) state.regions = [];
   if (!BASE_LAYERS[state.baseLayer]) state.baseLayer = 'google';
+  if (state.exportDest !== 'drive') state.exportDest = 'download';
+  if (typeof state.waterThreshold !== 'number') state.waterThreshold = 0;
+  if (typeof state.waterMask !== 'boolean') state.waterMask = false;
+  if (!state.driveFolder) state.driveFolder = 'GEE_Water';
 }
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e){} }
 
@@ -263,7 +315,7 @@ function makeTileLayer(key){
     opacity: (state.baseOpacity == null ? 100 : state.baseOpacity) / 100,
     referrerPolicy: 'strict-origin-when-cross-origin'
   });
-  layer.on('tileerror', () => { baseErr++; if (baseErr === 3 && baseOk === 0){ toast('تصاویر منبع «' + ((cfg && cfg.label) || key) + '» بارگذاری نشد. منبع دیگری از منوی بالای نقشه انتخاب کن.'); } });
+  layer.on('tileerror', () => { baseErr++; if (baseErr === 3 && baseOk === 0){ toast('تصاویر منبع «' + ((cfg && cfg.label) || key) + '» بارگذاری نشد. منبع دیگری انتخاب کن.'); } });
   layer.on('tileload', () => { baseOk++; });
   return layer;
 }
@@ -337,10 +389,11 @@ function initMap(){
 /* ---------- Regions ---------- */
 function circleToPolygon(circle, n = 64){
   const c = circle.getLatLng(), r = circle.getRadius(), pts = [];
+  const cosLat = Math.max(Math.cos(c.lat * Math.PI / 180), 1e-6);
   for (let i = 0; i < n; i++){
     const a = 2 * Math.PI * i / n;
     pts.push([
-      c.lng + (r / (111320 * Math.cos(c.lat * Math.PI / 180))) * Math.sin(a),
+      c.lng + (r / (111320 * cosLat)) * Math.sin(a),
       c.lat + (r / 111320) * Math.cos(a)
     ]);
   }
@@ -350,6 +403,16 @@ function circleToPolygon(circle, n = 64){
 function layerToGeoJSON(layer){
   if (layer instanceof L.Circle) return circleToPolygon(layer);
   return layer.toGeoJSON().geometry;
+}
+function circleFromLayer(layer){
+  if (!(layer instanceof L.Circle)) return null;
+  const c = layer.getLatLng();
+  return { lat: c.lat, lng: c.lng, radius: layer.getRadius() };
+}
+function makeCircleLayer(c){
+  return L.circle([c.lat, c.lng], {
+    radius: c.radius, color:'#177245', weight:2, fillOpacity:0.08
+  });
 }
 function renderRegionList(){
   const el = $('#regionList');
@@ -365,13 +428,20 @@ function saveCurrentRegion(){
   if (!currentLayer) return;
   const nameInput = $('#regionName').value.trim();
   const geojson = layerToGeoJSON(currentLayer);
+  const circle = circleFromLayer(currentLayer);
+
   if (activeRegionId){
     const r = state.regions.find(x => x.id === activeRegionId);
-    if (r){ r.geojson = geojson; if (nameInput) r.name = nameInput; persistDraft(); renderRegionList(); setStatus('ناحیه به‌روزرسانی شد'); return; }
+    if (r){
+      r.geojson = geojson; r.circle = circle;
+      if (nameInput) r.name = nameInput;
+      persistDraft(); renderRegionList();
+      setStatus('ناحیه به‌روزرسانی شد'); return;
+    }
   }
   const name = nameInput || ('ناحیه ' + (state.regions.length + 1));
   const id = 'r_' + Date.now();
-  state.regions.push({ id, name, geojson });
+  state.regions.push({ id, name, geojson, circle });
   activeRegionId = id;
   persistDraft(); renderRegionList(); setStatus('ناحیه ذخیره شد');
 }
@@ -379,8 +449,15 @@ function loadRegion(id){
   const r = state.regions.find(x => x.id === id);
   if (!r) return;
   if (currentLayer){ try { map.removeLayer(currentLayer); } catch(_){} }
-  const gj = L.geoJSON({ type:'Feature', geometry:r.geojson, properties:{} }, { style:{ color:'#177245', weight:2, fillOpacity:0.08 } });
-  const layer = gj.getLayers()[0].addTo(map);
+
+  let layer;
+  if (r.circle){
+    layer = makeCircleLayer(r.circle).addTo(map);
+  } else {
+    layer = L.geoJSON({ type:'Feature', geometry:r.geojson, properties:{} },
+      { style:{ color:'#177245', weight:2, fillOpacity:0.08 } }
+    ).getLayers()[0].addTo(map);
+  }
   currentLayer = layer; activeRegionId = id;
   $('#regionName').value = r.name;
   watchLayer(layer); persistDraft();
@@ -389,50 +466,15 @@ function loadRegion(id){
 }
 function deleteRegion(id){
   if (!confirm('این ناحیه حذف شود؟')) return;
-  const wasActive = activeRegionId === id;
   state.regions = state.regions.filter(x => x.id !== id);
-  if (wasActive){
-    activeRegionId = null;
-    if (currentLayer){ try { map.removeLayer(currentLayer); } catch(_){} currentLayer = null; }
-    $('#regionName').value = '';
-  }
-  persistDraft(); renderRegionList(); updateButtons();
-  setStatus('ناحیه حذف شد');
+  if (activeRegionId === id) activeRegionId = null;
+  persistDraft(); renderRegionList();
 }
 
-/* ---------- Import/Export validation ---------- */
-function isFiniteNum(n){ return typeof n === 'number' && isFinite(n); }
-function validPosition(p){
-  return Array.isArray(p) && p.length >= 2 && isFiniteNum(p[0]) && isFiniteNum(p[1]) &&
-         p[0] >= -180 && p[0] <= 180 && p[1] >= -90 && p[1] <= 90;
-}
-function validRing(r){ return Array.isArray(r) && r.length >= 4 && r.every(validPosition); }
-function validPolygonCoords(c){ return Array.isArray(c) && c.length >= 1 && c.every(validRing); }
-function validGeometry(g){
-  if (!g || typeof g !== 'object') return false;
-  if (g.type === 'Polygon') return validPolygonCoords(g.coordinates);
-  if (g.type === 'MultiPolygon') return Array.isArray(g.coordinates) && g.coordinates.length >= 1 && g.coordinates.every(validPolygonCoords);
-  return false;
-}
-function sanitizeRegion(r, index){
-  if (!r || typeof r !== 'object') return null;
-  if (!validGeometry(r.geojson)) return null;
-  const gj = JSON.parse(JSON.stringify(r.geojson));
-  const closeRings = rings => rings.forEach(ring => {
-    const a = ring[0], b = ring[ring.length - 1];
-    if (!a || !b) return;
-    if (a[0] !== b[0] || a[1] !== b[1]) ring.push([a[0], a[1]]);
-  });
-  if (gj.type === 'Polygon') closeRings(gj.coordinates);
-  else gj.coordinates.forEach(poly => closeRings(poly));
-  const name = (typeof r.name === 'string' && r.name.trim()) ? r.name.trim().slice(0, 120) : ('ناحیه ' + (index + 1));
-  const id = (typeof r.id === 'string' && r.id.trim()) ? r.id.trim().slice(0, 80) : ('r_' + Date.now() + '_' + index);
-  return { id, name, geojson: gj };
-}
-
-/* ---------- Draft (unsaved work) ---------- */
+/* ---------- Draft ---------- */
 function persistDraft(){
   state.draft = currentLayer ? layerToGeoJSON(currentLayer) : null;
+  state.draftCircle = circleFromLayer(currentLayer);
   state.draftRegionId = activeRegionId;
   state.draftName = $('#regionName').value;
   save();
@@ -441,9 +483,13 @@ function watchLayer(layer){
   layer.on('pm:edit pm:dragend', () => { if (layer === currentLayer) persistDraft(); });
 }
 function restoreDraft(){
-  if (!state.draft) return;
+  if (!state.draft && !state.draftCircle) return;
   try {
-    currentLayer = L.geoJSON(state.draft, { style:{ color:'#177245', weight:2, fillOpacity:0.08 } }).getLayers()[0].addTo(map);
+    if (state.draftCircle){
+      currentLayer = makeCircleLayer(state.draftCircle).addTo(map);
+    } else {
+      currentLayer = L.geoJSON(state.draft, { style:{ color:'#177245', weight:2, fillOpacity:0.08 } }).getLayers()[0].addTo(map);
+    }
     activeRegionId = state.regions.some(r => r.id === state.draftRegionId) ? state.draftRegionId : null;
     $('#regionName').value = state.draftName || '';
     watchLayer(currentLayer);
@@ -457,6 +503,7 @@ function populateDatasets(){
   $('#dataset').innerHTML = Object.entries(DATASETS).map(([k,d]) => `<option value="${k}">${d.label}</option>`).join('');
   $('#dataset').value = state.dataset;
   updateCloudBox();
+  updateWaterMaskUI();
 }
 function updateCloudBox(){
   const ds = DATASETS[state.dataset];
@@ -472,6 +519,24 @@ function dateProblem(ds){
   if (state.dateTo < ds.from || (ds.to && state.dateFrom > ds.to)) return 'این ماهواره در بازهٔ انتخابی داده ندارد';
   return '';
 }
+function isWaterMaskApplicable(key){
+  return ['s2','s2nir','ndwi','mndwi','l8','l9','l7','l5'].includes(key);
+}
+function updateWaterMaskUI(){
+  const key = $('#dataset').value;
+  const applicable = isWaterMaskApplicable(key);
+  const cb = $('#waterMask');
+  cb.disabled = !applicable;
+  if (!applicable){
+    cb.checked = false;
+    state.waterMask = false;
+    $('#waterMaskNote').textContent = 'برای این لایه ماسک آب قابل اعمال نیست (باندهای NDWI لازم موجود نیست).';
+    $('#waterThresholdBox').style.display = 'none';
+  } else {
+    $('#waterMaskNote').textContent = '';
+    $('#waterThresholdBox').style.display = state.waterMask ? '' : 'none';
+  }
+}
 
 /* ---------- Auth (OAuth) ---------- */
 function errMsg(err){
@@ -479,21 +544,10 @@ function errMsg(err){
   if (typeof err === 'string') return err;
   return err.message || err.reason || (err.details && JSON.stringify(err.details)) || JSON.stringify(err);
 }
-function friendlyGeeError(err){
-  const raw = errMsg(err);
-  if (/[\u0600-\u06FF]/.test(raw)) return raw;
-  if (/no images|empty|not found|no data|collection.*empty|reduce.*empty|image.*not found/i.test(raw))
-    return 'تصویری برای این بازه و فیلترهای انتخابی پیدا نشد. بازهٔ تاریخ یا حد ابر را تغییر دهید.';
-  if (/permission|not authorized|unauthorized|401|403|invalid credentials|token/i.test(raw))
-    return 'دسترسی به Earth Engine برقرار نیست. لطفاً دوباره وارد شوید.';
-  if (/timeout|timed out/i.test(raw))
-    return 'پاسخی از GEE نیامد. اتصال اینترنت یا VPN را بررسی کنید.';
-  return 'خطا در دریافت تصویر از GEE: ' + raw;
-}
 function withTimeout(p, ms, msg){
+  p.catch(() => {});
   return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
 }
-/* ---------- Session ---------- */
 function readSession(){ try { return JSON.parse(localStorage.getItem(TOKEN_KEY)); } catch(_){ return null; } }
 function writeSession(s){ try { localStorage.setItem(TOKEN_KEY, JSON.stringify(s)); } catch(_){} }
 function dropSession(){ try { localStorage.removeItem(TOKEN_KEY); } catch(_){} }
@@ -510,7 +564,7 @@ function markExpired(){
 function startSession(session, fail){
   const ttl = Math.floor((session.expiresAt - Date.now()) / 1000);
   ee.data.setAuthToken(session.clientId, 'Bearer', session.token, ttl, [], () => {
-    try { if (ee.data.setProject) ee.data.setProject(session.projectId); } catch(_){}
+    // ee.initialize(apiKey, tileUrl, success, error, xsrfToken, projectId)
     ee.initialize(null, null, () => {
       eeReady = true; sessionExpiresAt = session.expiresAt;
       clearTimeout(expiryTimer);
@@ -519,10 +573,12 @@ function startSession(session, fail){
       $('#btnConnect').disabled = false; $('#btnDisconnect').disabled = false;
       updateButtons(); toast('به Earth Engine وصل شد');
       if (state.layerShown && currentLayer && !geeLayer) showGeeLayer();
-    }, e => fail(errMsg(e)), null, null, session.projectId);
+      refreshTasks();
+    }, e => fail(errMsg(e)), null, session.projectId);
   }, false);
 }
 function failConnect(m){
+  try { if (window.ee && ee.data.clearAuthToken) ee.data.clearAuthToken(); } catch(_){}
   setStatus('خطا'); setLog('اتصال برقرار نشد: ' + m); $('#btnConnect').disabled = false;
 }
 function restoreSession(){
@@ -541,7 +597,7 @@ function connectOAuth(){
   setStatus('در حال اتصال'); setLog(''); $('#btnConnect').disabled = true;
   google.accounts.oauth2.initTokenClient({
     client_id: clientId,
-    scope: 'https://www.googleapis.com/auth/earthengine https://www.googleapis.com/auth/cloud-platform',
+    scope: 'https://www.googleapis.com/auth/earthengine https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/drive',
     error_callback: e => failConnect(e.type === 'popup_failed_to_open' ? 'پنجره ورود مسدود شد؛ به مرورگر اجازه دهید.' : 'پنجره ورود بسته شد.'),
     callback: res => {
       if (!res.access_token) return failConnect(res.error || 'اجازه دسترسی داده نشد');
@@ -549,11 +605,9 @@ function connectOAuth(){
       writeSession(session);
       startSession(session, failConnect);
     }
-  }).requestAccessToken({ prompt: '' });   // ask for consent only when Google needs it
+  }).requestAccessToken({ prompt: '' });
 }
 function disconnectGEE(){
-  loadSeq++;                 // invalidate any in-flight layer request
-  layerBusy = false;
   eeReady = false;
   clearTimeout(expiryTimer);
   dropSession();
@@ -561,131 +615,291 @@ function disconnectGEE(){
   setStatus('قطع شد'); setConnectLabel(false);
   $('#btnDisconnect').disabled = true;
   clearGeeLayer();
+  $('#taskList').innerHTML = '<div class="help">اتصال به GEE لازم است.</div>';
   updateButtons();
 }
 
 /* ---------- GEE layer ---------- */
 const CLOUD_MASKS = {
-  // SCL classes: 1 defective, 3 cloud shadow, 8-9 cloud, 10 cirrus
   s2: img => img.updateMask(img.select('SCL').remap([1,3,8,9,10], [0,0,0,0,0], 1)),
-  // QA_PIXEL bits 0-4: fill, dilated cloud, cirrus, cloud, cloud shadow
   landsat: img => img.updateMask(img.select('QA_PIXEL').bitwiseAnd(31).eq(0))
 };
+function buildNdwiForMask(col, key){
+  if (!col) return null;
+  try {
+    if (key === 'ndwi' || key === 's2' || key === 's2nir')
+      return col.median().normalizedDifference(['B3','B8']);
+    if (key === 'mndwi')
+      return col.median().normalizedDifference(['B3','B11']);
+    if (['l8','l9','l7','l5'].includes(key))
+      return col.median().normalizedDifference(['SR_B3','SR_B5']);
+  } catch(_){ return null; }
+  return null;
+}
+async function buildGeeImage(){
+  if (!currentLayer) throw new Error('اول یک ناحیه رسم یا انتخاب کن');
+  const key = $('#dataset').value, ds = DATASETS[key];
+  if (!ds) throw new Error('ماهوارهٔ نامعتبر');
+  const problem = dateProblem(ds);
+  if (problem) throw new Error(problem);
+
+  const geom = layerToGeoJSON(currentLayer);
+  const region = ee.Geometry(geom);
+  let img, col = null;
+
+  if (ds.image)       img = ee.Image(ds.image);
+  else if (ds.mosaic) img = ee.ImageCollection(ds.mosaic).first();
+  else {
+    col = ee.ImageCollection(ds.collection)
+      .filterBounds(region)
+      .filterDate(state.dateFrom, ee.Date(state.dateTo).advance(1, 'day'));
+    if (key === 's1') col = col
+      .filter(ee.Filter.eq('instrumentMode', 'IW'))
+      .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VV'))
+      .select('VV');
+    if (ds.cloudField) col = col.filter(ee.Filter.lte(ds.cloudField, state.cloudMax));
+    if (ds.mask)       col = col.map(CLOUD_MASKS[ds.mask]);
+    img = col.median();
+    if (ds.index)      img = img.normalizedDifference(ds.index);
+  }
+  img = img.clip(region);
+
+  if (state.waterMask && col && isWaterMaskApplicable(key)){
+    const ndwi = buildNdwiForMask(col, key);
+    if (ndwi) img = img.updateMask(ndwi.gt(state.waterThreshold));
+  }
+
+  return { img, ds, geom, key, col };
+}
 async function showGeeLayer(){
   if (!eeReady){ toast('اول به GEE وصل شو'); return; }
-  if (layerBusy) return;
   if (!currentLayer){ toast('اول یک ناحیه رسم یا انتخاب کن'); return; }
-  const key = state.dataset, ds = DATASETS[key];
-  if (!ds) return;
-  const problem = dateProblem(ds);
-  if (problem){ toast(problem); return; }
-
-  const mySeq = ++loadSeq;
-  const layerAtStart = currentLayer;
-  layerBusy = true;
-  updateButtons();
   setStatus('ساخت لایه...');
-
   try {
-    const geom = layerToGeoJSON(currentLayer);
-    const geomKey = JSON.stringify(geom);
-    const region = ee.Geometry(geom);
-    let img, col = null;
-
-    if (ds.image) img = ee.Image(ds.image);
-    else if (ds.mosaic) img = ee.ImageCollection(ds.mosaic).first();
-    else {
-      col = ee.ImageCollection(ds.collection)
-        .filterBounds(region)
-        .filterDate(state.dateFrom, ee.Date(state.dateTo).advance(1, 'day'));
-
-      if (key === 's1') col = col
-        .filter(ee.Filter.eq('instrumentMode', 'IW'))
-        .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VV'))
-        .select('VV');
-
-      if (ds.cloudField) col = col.filter(ee.Filter.lte(ds.cloudField, state.cloudMax));
-      if (ds.mask) col = col.map(CLOUD_MASKS[ds.mask]);
-
-      // Check emptiness first so the user gets a clear message instead of a raw GEE error.
-      let count = null;
-      try { count = await withTimeout(col.size().getInfo(), 30000, 'timeout'); } catch(_){}
-      if (mySeq !== loadSeq || !eeReady) return;
-      if (count === 0){
-        setStatus('تصویری پیدا نشد');
-        toast('تصویری برای این بازه و فیلترهای انتخابی پیدا نشد. بازهٔ تاریخ یا حد ابر را تغییر دهید.');
-        return;
-      }
-
-      img = col.median();
-      if (ds.index) img = img.normalizedDifference(ds.index);
-    }
-
-    img = img.clip(region);
-
-    const visParams = Object.assign({}, ds.bands ? { bands: ds.bands } : {}, ds.vis);
-    if (ds.vis && ds.vis.palette) visParams.palette = ds.vis.palette.join(',');
-
+    const { img, ds } = await buildGeeImage();
     const mapId = await withTimeout(new Promise((res, rej) => {
-      img.getMapId(visParams, (data, e) => e ? rej(e) : res(data));
+      img.getMapId(Object.assign(ds.bands ? { bands: ds.bands } : {}, ds.vis, ds.vis.palette ? { palette: ds.vis.palette.join(',') } : {}), (data, e) => e ? rej(new Error(e)) : res(data));
     }), 60000, 'پاسخی از GEE نیامد (شاید تصویری پیدا نشد)');
-
-    if (mySeq !== loadSeq || !eeReady) return;
-    if (!currentLayer || currentLayer !== layerAtStart) return;
-    try {
-      if (JSON.stringify(layerToGeoJSON(currentLayer)) !== geomKey) return;
-    } catch(_){ return; }
-
     if (!mapId || !mapId.mapid) throw new Error('تصویری برای این بازه/فیلتر پیدا نشد');
-
     let url = mapId.urlFormat;
     if (!url){
       url = `https://earthengine.googleapis.com/v1/${mapId.mapid}/tiles/{z}/{x}/{y}`;
       if (mapId.token) url += '?token=' + encodeURIComponent(mapId.token);
     }
-
     clearGeeLayer();
     geeLayer = L.tileLayer(url, { attribution:'GEE', maxZoom:19 }).addTo(map);
     geeLayer.on('tileerror', () => toast('تایل‌های لایهٔ GEE بارگذاری نشد؛ URL/توکن را بررسی کن'));
     try { currentLayer.bringToFront(); } catch(_){}
-
+    $('#btnClearLayer').disabled = false;
     state.layerShown = true; save();
     setStatus('لایه نمایش داده شد');
   } catch(err){
-    if (mySeq !== loadSeq || !eeReady) return;
     console.error(err);
     setStatus('خطا در ساخت لایه');
-    toast(friendlyGeeError(err));
-  } finally {
-    if (mySeq === loadSeq){
-      layerBusy = false;
-      updateButtons();
-    }
+    toast('خطا: ' + errMsg(err));
   }
 }
 function clearGeeLayer(){
   if (geeLayer){ map.removeLayer(geeLayer); geeLayer = null; }
+  $('#btnClearLayer').disabled = true;
   state.layerShown = false; save();
-  updateButtons();
 }
+
+/* ---------- Scene count (server-side) ---------- */
+async function checkScenes(){
+  if (!eeReady){ toast('اول به GEE وصل شو'); return; }
+  if (!currentLayer){ toast('اول یک ناحیه رسم یا انتخاب کن'); return; }
+  const key = $('#dataset').value, ds = DATASETS[key];
+  if (!ds.collection){
+    $('#sceneInfo').textContent = 'این لایه به تاریخ/تعداد تصویر وابسته نیست.';
+    return;
+  }
+  setStatus('شمارش تصاویر...');
+  $('#sceneInfo').textContent = 'در حال محاسبه در سرور گوگل...';
+  try {
+    const geom = layerToGeoJSON(currentLayer);
+    const region = ee.Geometry(geom);
+    let col = ee.ImageCollection(ds.collection)
+      .filterBounds(region)
+      .filterDate(state.dateFrom, ee.Date(state.dateTo).advance(1, 'day'));
+    if (key === 's1') col = col
+      .filter(ee.Filter.eq('instrumentMode', 'IW'))
+      .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VV'));
+    if (ds.cloudField) col = col.filter(ee.Filter.lte(ds.cloudField, state.cloudMax));
+
+    const info = ee.Dictionary({
+      count: col.size(),
+      first: col.aggregate_min('system:time_start'),
+      last: col.aggregate_max('system:time_start')
+    });
+    const result = await withTimeout(
+      new Promise((res, rej) => info.evaluate((d, e) => e ? rej(new Error(errMsg(e))) : res(d))),
+      30000, 'GEE پاسخ نداد'
+    );
+    const count = result.count || 0;
+    const fmt = t => t ? new Date(t).toLocaleDateString('fa-IR') : '—';
+    $('#sceneInfo').textContent =
+      'تعداد تصاویر یافت‌شده: ' + count.toLocaleString('fa-IR') +
+      (count ? ' — از ' + fmt(result.first) + ' تا ' + fmt(result.last) : '');
+    setStatus('آماده');
+  } catch(err){
+    console.error(err);
+    setStatus('خطا در شمارش');
+    $('#sceneInfo').textContent = 'خطا: ' + errMsg(err);
+  }
+}
+
+/* ---------- Downloads ---------- */
+function triggerDownload(url, filename){
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.rel = 'noopener';
+  a.target = '_blank';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+function getDownloadURL(eeObj, params){
+  return new Promise((res, rej) =>
+    eeObj.getDownloadURL(params, (u, e) => e ? rej(new Error(e)) : res(u))
+  );
+}
+async function exportImage(){
+  if (!eeReady){ toast('اول به GEE وصل شو'); return; }
+  if (!currentLayer){ toast('اول یک ناحیه رسم یا انتخاب کن'); return; }
+  const dest = state.exportDest;
+  setStatus('آماده‌سازی خروجی تصویر...');
+  try {
+    const { img, ds, geom } = await buildGeeImage();
+    if (dest === 'drive'){
+      const desc = 'water_' + $('#dataset').value + '_' + Date.now();
+      const task = ee.batch.Export.image.toDrive({
+        image: img,
+        description: desc,
+        folder: state.driveFolder || 'GEE_Water',
+        fileNamePrefix: desc,
+        region: geom,
+        scale: ds.scale || 10,
+        crs: 'EPSG:4326',
+        fileFormat: 'GeoTIFF',
+        maxPixels: 1e13
+      });
+      task.start();
+      toast('تسک به Drive ارسال شد: ' + desc);
+      refreshTasks();
+      setStatus('ارسال شد به Drive');
+    } else {
+      const params = {
+        name: 'water_export',
+        format: 'GEO_TIFF',
+        scale: ds.scale || 10,
+        region: geom,
+        crs: 'EPSG:4326'
+      };
+      if (ds.bands) params.bands = ds.bands;
+      const url = await withTimeout(getDownloadURL(img, params), 90000, 'GEE پاسخ نداد (ناحیه بزرگ است؟)');
+      triggerDownload(url, 'water_export.tif');
+      setStatus('لینک GeoTIFF آماده شد');
+    }
+  } catch(err){
+    console.error(err);
+    setStatus('خطا در خروجی تصویر');
+    toast('خطا: ' + errMsg(err) + (dest === 'download' ? ' — برای ناحیه‌های بزرگ از Drive استفاده کن.' : ''));
+  }
+}
+async function exportTable(){
+  if (!eeReady){ toast('اول به GEE وصل شو'); return; }
+  if (!currentLayer){ toast('اول یک ناحیه رسم یا انتخاب کن'); return; }
+  const dest = state.exportDest;
+  setStatus('آماده‌سازی خروجی جدول...');
+  try {
+    const { img, ds, geom } = await buildGeeImage();
+    const numPixels = dest === 'drive' ? 1000000 : 5000;
+    const samples = img.sample({
+      region: geom,
+      scale: ds.scale || 10,
+      geometries: true,
+      projection: 'EPSG:4326',
+      numPixels: numPixels
+    });
+    if (dest === 'drive'){
+      const desc = 'water_table_' + $('#dataset').value + '_' + Date.now();
+      const task = ee.batch.Export.table.toDrive({
+        collection: samples,
+        description: desc,
+        folder: state.driveFolder || 'GEE_Water',
+        fileNamePrefix: desc,
+        fileFormat: 'CSV'
+      });
+      task.start();
+      toast('تسک جدول به Drive ارسال شد: ' + desc);
+      refreshTasks();
+      setStatus('ارسال شد به Drive');
+    } else {
+      const url = await withTimeout(
+        getDownloadURL(samples, { format: 'CSV' }),
+        90000, 'GEE پاسخ نداد'
+      );
+      triggerDownload(url, 'water_samples.csv');
+      setStatus('لینک CSV آماده شد');
+    }
+  } catch(err){
+    console.error(err);
+    setStatus('خطا در خروجی جدول');
+    toast('خطا: ' + errMsg(err));
+  }
+}
+
+/* ---------- Tasks (Drive) ---------- */
+function taskStateLabel(s){
+  const map = {
+    'COMPLETED':'کامل', 'RUNNING':'در حال اجرا', 'FAILED':'خطا',
+    'CANCELLED':'لغو شده', 'READY':'آماده', 'SUBMITTED':'ارسال شده'
+  };
+  return map[s] || s || '—';
+}
+async function refreshTasks(){
+  if (!eeReady) return;
+  try {
+    const tasks = await new Promise((res, rej) =>
+      ee.data.getTaskList((t, e) => e ? rej(new Error(errMsg(e))) : res(t))
+    );
+    const exportTasks = (tasks || []).filter(t => t.type && String(t.type).startsWith('EXPORT'));
+    if (!exportTasks.length){
+      $('#taskList').innerHTML = '<div class="help">تسک صادراتی ثبت نشده.</div>';
+      return;
+    }
+    exportTasks.sort((a, b) => (b.creation_timestamp_ms || 0) - (a.creation_timestamp_ms || 0));
+    $('#taskList').innerHTML = exportTasks.slice(0, 15).map(t =>
+      `<div class="task-item">
+        <span class="name" title="${esc(t.id || '')}">${esc(t.name || t.id || '—')}</span>
+        <span class="state state-${esc(t.state || '')}">${esc(taskStateLabel(t.state))}</span>
+      </div>`
+    ).join('');
+  } catch(err){
+    console.error(err);
+    $('#taskList').innerHTML = '<div class="help">خطا در خواندن تسک‌ها: ' + esc(errMsg(err)) + '</div>';
+  }
+}
+
 function updateButtons(){
   $('#btnSave').disabled = !currentLayer;
-  const showBtn = $('#btnShowLayer');
-  showBtn.disabled = !(eeReady && currentLayer) || layerBusy;
-  showBtn.textContent = layerBusy ? 'در حال ساخت…' : 'نمایش تصویر';
-  $('#btnClearLayer').disabled = !geeLayer || layerBusy;
+  $('#btnShowLayer').disabled = !(eeReady && currentLayer);
+  $('#btnExportImage').disabled = !(eeReady && currentLayer);
+  $('#btnExportTable').disabled = !(eeReady && currentLayer);
 }
 
 /* ---------- Events ---------- */
 function wireEvents(){
-  $('#projectId').oninput = e => { state.projectId = e.target.value; state.projectManual = true; save(); };
-  $('#clientId').oninput = e => { state.clientId = e.target.value.trim(); state.clientManual = true; save(); };
+  $('#projectId').oninput = e => { state.projectId = e.target.value; save(); };
+  $('#clientId').oninput = e => { state.clientId = e.target.value.trim(); save(); };
   $('#btnSetup').onclick = () => $('#setup').showModal();
   $('#btnShare').onclick = copyInvite;
 
   $('#btnConnect').onclick = connectOAuth;
   $('#btnDisconnect').onclick = disconnectGEE;
-  document.addEventListener('visibilitychange', () => {   // timers are delayed while a device sleeps
+  document.addEventListener('visibilitychange', () => {
     if (!document.hidden && eeReady && Date.now() >= sessionExpiresAt - 60000) markExpired();
   });
 
@@ -698,66 +912,25 @@ function wireEvents(){
     if (btn.dataset.a === 'del') deleteRegion(id);
   };
   $('#btnExport').onclick = () => {
-    // فقط نواحی ذخیره‌شده خروجی گرفته می‌شوند؛ تنظیمات حساس (Project ID / Client ID) صادر نمی‌شوند.
-    const payload = { version: 1, regions: state.regions };
+    const clean = {
+      regions: state.regions,
+      projectId: state.projectId, clientId: state.clientId,
+      baseLayer: state.baseLayer, baseOpacity: state.baseOpacity, customLayerUrl: state.customLayerUrl,
+      dataset: state.dataset, dateFrom: state.dateFrom, dateTo: state.dateTo, cloudMax: state.cloudMax,
+      waterMask: state.waterMask, waterThreshold: state.waterThreshold,
+      exportDest: state.exportDest, driveFolder: state.driveFolder
+    };
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' }));
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(clean, null, 2)], { type:'application/json' }));
     a.download = 'gee-regions.json'; a.click();
   };
   $('#btnImport').onclick = () => $('#importFile').click();
   $('#importFile').onchange = async e => {
-    const file = e.target.files[0];
-    if (!file) return;
     try {
-      const d = JSON.parse(await file.text());
-      const arr = Array.isArray(d) ? d : (d && Array.isArray(d.regions) ? d.regions : null);
-      if (!arr) throw new Error('bad');
-
-      const valid = [];
-      const seenIds = new Set();
-      let skipped = 0;
-
-      arr.forEach((r, i) => {
-        const reg = sanitizeRegion(r, i);
-        if (!reg){ skipped++; return; }
-        if (seenIds.has(reg.id)){
-          reg.id = 'r_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2, 6);
-        }
-        seenIds.add(reg.id);
-        valid.push(reg);
-      });
-
-      if (!valid.length){
-        alert('هیچ ناحیهٔ معتبری در فایل پیدا نشد.');
-        return;
-      }
-
-      if (state.regions.length && !confirm('نواحی فعلی جایگزین شوند؟ (' + valid.length + ' ناحیه وارد می‌شود)')){
-        return;
-      }
-
-      const prevActive = activeRegionId;
-      state.regions = valid;
-      save();
-      renderRegionList();
-
-      if (prevActive){
-        if (valid.some(r => r.id === prevActive)){
-          loadRegion(prevActive);   // refresh geometry/name from the imported file
-        } else {
-          activeRegionId = null;
-          if (currentLayer){ try { map.removeLayer(currentLayer); } catch(_){} currentLayer = null; }
-          $('#regionName').value = '';
-          persistDraft(); updateButtons();
-        }
-      } else {
-        persistDraft(); updateButtons();
-      }
-
-      toast('نواحی وارد شد' + (skipped ? ' — ' + skipped + ' مورد نامعتبر رد شد' : ''));
-    } catch(_){
-      alert('فایل معتبر نیست');
-    }
+      const d = JSON.parse(await e.target.files[0].text());
+      if (Array.isArray(d.regions)){ state.regions = d.regions; save(); renderRegionList(); toast('نواحی وارد شد'); }
+      else alert('فایل معتبر نیست');
+    } catch(_){ alert('فایل معتبر نیست'); }
     e.target.value = '';
   };
 
@@ -766,12 +939,45 @@ function wireEvents(){
   $('#customLayerUrl').oninput = e => { state.customLayerUrl = e.target.value; save(); };
   $('#customLayerUrl').onchange = () => { if (state.baseLayer === 'custom') applyBaseLayer(); };
 
-  $('#dataset').onchange = e => { state.dataset = e.target.value; save(); updateCloudBox(); };
+  $('#dataset').onchange = e => { state.dataset = e.target.value; save(); updateCloudBox(); updateWaterMaskUI(); };
   $('#dateFrom').onchange = e => { state.dateFrom = e.target.value; save(); };
   $('#dateTo').onchange = e => { state.dateTo = e.target.value; save(); };
   $('#cloudMax').oninput = e => { state.cloudMax = +e.target.value; $('#cloudOut').textContent = state.cloudMax + '%'; save(); };
   $('#btnShowLayer').onclick = showGeeLayer;
   $('#btnClearLayer').onclick = clearGeeLayer;
+
+  $('#btnCheckScenes').onclick = checkScenes;
+
+  $('#waterMask').onchange = e => {
+    state.waterMask = e.target.checked;
+    $('#waterThresholdBox').style.display = state.waterMask ? '' : 'none';
+    save();
+  };
+  $('#waterThreshold').oninput = e => {
+    state.waterThreshold = parseFloat(e.target.value);
+    $('#waterThresholdOut').textContent = state.waterThreshold.toFixed(2);
+    save();
+  };
+
+  document.querySelectorAll('input[name="dest"]').forEach(r => {
+    r.onchange = e => {
+      if (!e.target.checked) return;
+      state.exportDest = e.target.value;
+      $('#driveOpts').style.display = state.exportDest === 'drive' ? '' : 'none';
+      updateDestHint();
+      save();
+    };
+  });
+  $('#driveFolder').oninput = e => { state.driveFolder = e.target.value.trim() || 'GEE_Water'; save(); };
+
+  $('#btnExportImage').onclick = exportImage;
+  $('#btnExportTable').onclick = exportTable;
+  $('#btnRefreshTasks').onclick = refreshTasks;
+}
+function updateDestHint(){
+  $('#destHint').textContent = state.exportDest === 'drive'
+    ? 'تسک در سرور گوگل اجرا و فایل در Google Drive ذخیره می‌شود. برای دیدن وضعیت، «بروزرسانی» را بزنید.'
+    : 'فایل مستقیم در مرورگر دانلود می‌شود (حجم محدود: GeoTIFF ≈ ۳۲MB، CSV ≈ ۱MB).';
 }
 function populateBaseSide(){
   $('#baseLayerSide').innerHTML = Object.entries(BASE_LAYERS).map(([k,v]) => `<option value="${k}">${v.label}</option>`).join('');
@@ -787,6 +993,18 @@ function initUI(){
   $('#dateTo').value = state.dateTo;
   $('#cloudMax').value = state.cloudMax;
   $('#cloudOut').textContent = state.cloudMax + '%';
+
+  $('#waterMask').checked = !!state.waterMask;
+  $('#waterThreshold').value = state.waterThreshold;
+  $('#waterThresholdOut').textContent = Number(state.waterThreshold).toFixed(2);
+  $('#waterThresholdBox').style.display = state.waterMask ? '' : 'none';
+
+  const destRadio = document.querySelector(`input[name="dest"][value="${state.exportDest}"]`);
+  if (destRadio) destRadio.checked = true;
+  $('#driveOpts').style.display = state.exportDest === 'drive' ? '' : 'none';
+  $('#driveFolder').value = state.driveFolder || 'GEE_Water';
+  updateDestHint();
+
   syncBaseUI();
   refreshEnv();
 }
