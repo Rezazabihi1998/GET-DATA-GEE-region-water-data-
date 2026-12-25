@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>استخراج ناحیه — Google Earth Engine</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap">
+<style>
+:root{--ink:#10303a;--muted:#5b737b;--line:#d5e2e4;--bg:#f2f7f7;--water:#0b7285;--deep:#083d4a;--ok:#1c7c54}
+*{box-sizing:border-box;margin:0;padding:0;font-family:Vazirmatn,Tahoma,sans-serif}
+html,body{height:100%}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.8}
+header{background:var(--deep);color:#fff;padding:10px 16px;display:flex;gap:10px;align-items:center}
+header b{flex:1;font-size:15px;font-weight:800}
+#status{font-size:12px;background:#ffffff1f;border-radius:20px;padding:2px 12px}
+main{flex:1;min-height:0;display:grid;grid-template-columns:370px 1fr;grid-template-areas:"side map"}
+#side{grid-area:side;overflow:auto;background:#fff;border-left:1px solid var(--line)}
+#map{grid-area:map;min-height:300px}
+section,#side>details{padding:14px 16px;border-bottom:1px solid var(--line)}
+h2{font-size:15px;font-weight:800;margin-bottom:6px}
+label{display:block;font-size:12px;color:var(--muted);margin-top:8px}
+input,select{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;font-size:14px;background:#fff;color:var(--ink)}
+button{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:#fff;color:var(--ink);cursor:pointer;font-size:13px}
+button.main{background:var(--water);border-color:var(--water);color:#fff;font-weight:600}
+button.wide{width:100%;margin-top:10px;padding:12px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button[hidden]{display:none}
+:focus-visible{outline:3px solid #f0a202;outline-offset:2px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.help{font-size:12px;color:var(--muted)}
+.banner{border-radius:8px;padding:8px 10px;font-size:12px;background:#fff4e0;margin-top:8px}
+.region-item{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
+.region-item .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+summary{cursor:pointer;font-weight:600}
+dialog{margin:auto;width:min(520px,94vw);max-height:90vh;border:0;border-radius:14px;padding:18px;color:var(--ink)}
+dialog::backdrop{background:#0009}
+ol{padding-right:20px;font-size:13px}li{margin-bottom:8px}a{color:var(--water)}
+code{direction:ltr;display:inline-block;background:var(--bg);padding:2px 6px;border-radius:4px;word-break:break-all}
+.layer-ctl{background:#fff;border-radius:8px;padding:4px;box-shadow:0 1px 4px #0005;direction:rtl}
+.layer-ctl select{width:140px;padding:2px;font-size:11px}
+.layer-ctl .op{display:none}
+#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--deep);color:#fff;padding:8px 14px;border-radius:8px;z-index:5000;display:none;width:max-content;max-width:90vw}
+@media(max-width:800px){html,body{height:auto}body{display:block}main{display:block}#map{height:55vh}#side{border:0}}
+</style>
+</head>
+<body>
+<header><b>سامانه استخراج ناحیه آبی</b><span id="status">آماده</span></header>
+<main>
+<div id="map"></div>
+<aside id="side">
+<section>
+  <h2>۱. اتصال به Earth Engine</h2>
+  <label for="projectId">Project ID</label>
+  <input id="projectId" dir="ltr" placeholder="ee-yourname" autocomplete="off">
+  <div id="originInfo" class="help" style="margin-top:6px"></div>
+  <button id="btnConnect" class="main wide">ورود با حساب گوگل</button>
+  <div id="envBanner" class="banner" hidden></div>
+  <div id="connectLog" class="help"></div>
+  <div class="row"><button id="btnSetup">راه‌اندازی (مدیر)</button><button id="btnShare">کپی لینک دعوت</button></div>
+  <button id="btnDisconnect" class="wide" disabled>قطع اتصال</button>
+</section>
+<section>
+  <h2>۲. انتخاب ناحیه</h2>
+  <div class="help">با ابزارهای کنار نقشه، محدوده را رسم کنید.</div>
+  <label for="regionName">نام ناحیه</label>
+  <input id="regionName" placeholder="مثلاً مخزن سد">
+  <button id="btnSave" class="wide" disabled>ذخیره ناحیه</button>
+  <div id="regionList"></div>
+  <div class="row"><button id="btnExport">دریافت فایل نواحی</button><button id="btnImport">بازکردن فایل</button></div>
+  <input type="file" id="importFile" accept=".json" hidden>
+</section>
+<section>
+  <h2>۳. تصویر ماهواره‌ای</h2>
+  <label for="dataset">ماهواره</label><select id="dataset"></select>
+  <div class="row"><div><label for="dateFrom">از تاریخ</label><input id="dateFrom" type="date"></div><div><label for="dateTo">تا تاریخ</label><input id="dateTo" type="date"></div></div>
+  <div id="cloudBox"><label for="cloudMax">حداکثر ابر: <output id="cloudOut"></output></label><input type="range" id="cloudMax" min="0" max="100"></div>
+  <button id="btnShowLayer" class="main wide" disabled>نمایش تصویر</button>
+  <button id="btnClearLayer" class="wide" disabled>حذف تصویر</button>
+</section>
+<details>
+  <summary>تنظیمات نقشه پایه</summary>
+  <label for="baseLayerSide">منبع</label><select id="baseLayerSide"></select>
+  <div id="customLayerBox" style="display:none"><label>آدرس تایل</label><input id="customLayerUrl" dir="ltr"></div>
+  <label>شفافیت: <output id="baseOpacityOut"></output></label><input type="range" id="baseOpacitySide" min="0" max="100">
+</details>
+</aside>
+</main>
+<dialog id="setup">
+  <h2>راه‌اندازی یک‌باره (فقط توسط مدیر سامانه)</h2>
+  <ol>
+    <li><a target="_blank" rel="noopener" href="https://console.cloud.google.com/apis/library/earthengine.googleapis.com">فعال‌کردن Earth Engine API</a> (دکمه Enable)</li>
+    <li><a target="_blank" rel="noopener" href="https://console.cloud.google.com/auth/audience">صفحه Audience</a>: ایمیل همه کاربران را در Test users اضافه کنید.</li>
+    <li><a target="_blank" rel="noopener" href="https://console.cloud.google.com/auth/clients">صفحه Clients</a>: یک Web application بسازید و در JavaScript origins این را بنویسید:<div id="originLine"></div></li>
+    <li>Client ID ساخته‌شده را اینجا بچسبانید:<input id="clientId" dir="ltr" placeholder="....apps.googleusercontent.com"></li>
+  </ol>
+  <form method="dialog"><button class="main wide">ذخیره و بستن</button></form>
+</dialog>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@google/earthengine@1.7.57/build/ee_api_js.js"></script>
+<script src="https://accounts.google.com/gsi/client"></script>
+<script>
+const $ = s => document.querySelector(s);
+const KEY = 'gee-region-v4';
+
+const DATASETS = {
+  s2:  { label:'Sentinel-2 SR (۱۰م، نوری)', collection:'COPERNICUS/S2_SR_HARMONIZED', bands:['B4','B3','B2'], vis:{min:0,max:3000}, cloudField:'CLOUDY_PIXEL_PERCENTAGE' },
+  l8:  { label:'Landsat 8 (۳۰م، نوری)',     collection:'LANDSAT/LC08/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, cloudField:'CLOUD_COVER' },
+  l9:  { label:'Landsat 9 (۳۰م، نوری)',     collection:'LANDSAT/LC09/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, cloudField:'CLOUD_COVER' },
+  l7:  { label:'Landsat 7 (۳۰م، نوری)',     collection:'LANDSAT/LE07/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, cloudField:'CLOUD_COVER' },
+  l5:  { label:'Landsat 5 (۳۰م، نوری)',     collection:'LANDSAT/LT05/C02/T1_L2',      bands:['SR_B4','SR_B3','SR_B2'], vis:{min:7000,max:16000}, cloudField:'CLOUD_COVER' },
+  s2nir:  { label:'Sentinel-2 رنگ کاذب', collection:'COPERNICUS/S2_SR_HARMONIZED', cloudField:'CLOUDY_PIXEL_PERCENTAGE', bands:['B8','B4','B3'], vis:{min:0,max:4000} },
+  ndwi:   { label:'شاخص آب NDWI', collection:'COPERNICUS/S2_SR_HARMONIZED', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B3','B8'], vis:{min:-0.5,max:0.5,palette:['8c510a','f5f5f5','08519c']} },
+  mndwi:  { label:'شاخص آب MNDWI', collection:'COPERNICUS/S2_SR_HARMONIZED', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B3','B11'], vis:{min:-0.5,max:0.5,palette:['8c510a','f5f5f5','08519c']} },
+  ndci:   { label:'شاخص کلروفیل NDCI', collection:'COPERNICUS/S2_SR_HARMONIZED', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B5','B4'], vis:{min:-0.2,max:0.4,palette:['2c7bb6','ffffbf','1a9641']} },
+  ndti:   { label:'شاخص کدورت NDTI', collection:'COPERNICUS/S2_SR_HARMONIZED', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B4','B3'], vis:{min:-0.5,max:0.5,palette:['8c510a','f5f5f5','08519c']} },
+  ndvi:   { label:'پوشش گیاهی NDVI', collection:'COPERNICUS/S2_SR_HARMONIZED', cloudField:'CLOUDY_PIXEL_PERCENTAGE', index:['B8','B4'], vis:{min:0,max:0.8,palette:['a6611a','ffffbf','1a9641']} },
+  jrc:    { label:'آب سطحی تاریخی JRC', image:'JRC/GSW1_4/GlobalSurfaceWater', bands:['occurrence'], vis:{min:0,max:100,palette:['ffffff','0000ff']} },
+  dem:    { label:'ارتفاع SRTM', image:'USGS/SRTMGL1_003', bands:['elevation'], vis:{min:0,max:4000,palette:['1a9850','fee08b','8c510a','ffffff']} },
+  cover:  { label:'کاربری اراضی ESA', mosaic:'ESA/WorldCover/v200', bands:['Map'], vis:{} },
+  s1:  { label:'Sentinel-1 GRD (راداری)',   collection:'COPERNICUS/S1_GRD',           bands:['VV'],                         vis:{min:-20,max:0},      cloudField:null }
+};
+
+const BASE_LAYERS = {
+  osm:          { label:'OpenStreetMap',      url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attr:'© OpenStreetMap', maxZoom:19 },
+  google:       { label:'Google Satellite',   url:'https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', attr:'Google', subdomains:['mt0','mt1','mt2','mt3'], maxZoom:20 },
+  googleHybrid: { label:'Google Hybrid',      url:'https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', attr:'Google', subdomains:['mt0','mt1','mt2','mt3'], maxZoom:20 },
+  esri:         { label:'Esri World Imagery', url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attr:'Esri', maxZoom:19 },
+  esriTopo:     { label:'Esri World Topo',    url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', attr:'Esri', maxZoom:19 },
+  carto:        { label:'CartoDB Positron',   url:'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png', attr:'© CartoDB', subdomains:'abcd', maxZoom:19 },
+  opentopo:     { label:'OpenTopoMap',        url:'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', attr:'OpenTopoMap', subdomains:'abc', maxZoom:17 },
+  gRoad: { label:'Google Roadmap', url:'https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', attr:'Google', subdomains:['mt0','mt1','mt2','mt3'], maxZoom:20 },
+  gTerrain: { label:'Google Terrain', url:'https://{s}.google.com/vt/lyrs=p&x={x}&y={y}&z={z}', attr:'Google', subdomains:['mt0','mt1','mt2','mt3'], maxZoom:20 },
+  esriStreet: { label:'Esri Street', url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', attr:'Esri', maxNativeZoom:19, maxZoom:19 },
+  natgeo: { label:'Esri NatGeo', url:'https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}', attr:'Esri', maxNativeZoom:16, maxZoom:19 },
+  ocean: { label:'Esri Ocean', url:'https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}', attr:'Esri', maxNativeZoom:13, maxZoom:19 },
+  hill: { label:'Esri Hillshade', url:'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}', attr:'Esri', maxNativeZoom:16, maxZoom:19 },
+  relief: { label:'Esri Shaded Relief', url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}', attr:'Esri', maxNativeZoom:13, maxZoom:19 },
+  physical: { label:'Esri Physical', url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}', attr:'Esri', maxNativeZoom:8, maxZoom:19 },
+  gray: { label:'Esri Gray', url:'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', attr:'Esri', maxNativeZoom:16, maxZoom:19 },
+  darkGray: { label:'Esri Dark Gray', url:'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', attr:'Esri', maxNativeZoom:16, maxZoom:19 },
+  dark: { label:'CartoDB Dark', url:'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png', attr:'© CartoDB', subdomains:'abcd', maxZoom:19 },
+  voyager: { label:'CartoDB Voyager', url:'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', attr:'© CartoDB', subdomains:'abcd', maxZoom:19 },
+  cyclosm: { label:'CyclOSM', url:'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', attr:'© OpenStreetMap, CyclOSM', subdomains:'abc', maxZoom:19 },
+  custom:       { label:'آدرس دلخواه (XYZ)',  url:'', attr:'Custom', maxZoom:19 }
+};
+
+let state = {
+  projectId:'', clientId:'',
+  regions:[], baseLayer:'google', baseOpacity:100, customLayerUrl:'',
+  dataset:'s2', dateFrom:'2024-01-01', dateTo:'2024-12-31', cloudMax:20
+};
+
+let map, baseLayerObj = null, currentLayer = null, activeRegionId = null;
+let geeLayer = null, eeReady = false;
+let baseErr = 0, baseOk = 0, toastTimer = null;
+
+function toast(msg, ms = 6000){
+  let el = document.getElementById('toast');
+  if (!el){ el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
+  el.textContent = msg; el.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.display = 'none'; }, ms);
+}
+function setStatus(t){ $('#status').textContent = t; }
+function setLog(t){ $('#connectLog').innerHTML = t ? esc(t).replace(/\n/g,'<br>') : ''; }
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+/* ---------- env ---------- */
+function envInfo(){
+  const proto = location.protocol;
+  const httpOk = proto === 'http:' || proto === 'https:';
+  const secure = !!window.isSecureContext;
+  const origin = (location.origin && location.origin !== 'null') ? location.origin : '';
+  return { proto, httpOk, secure, origin, ok: httpOk && secure };
+}
+function refreshEnv(){
+  const e = envInfo();
+  const originText = e.origin || 'این آدرس برای OAuth قابل ثبت نیست';
+  $('#originLine').innerHTML = '<code>' + esc(originText) + '</code>';
+  const info = $('#originInfo');
+  if (info){
+    info.innerHTML = e.ok
+      ? 'مبدأ (origin) این صفحه: <code>' + esc(e.origin) + '</code> — همین را در Authorized JavaScript origins ثبت کن.'
+      : 'این صفحه از <code>' + esc(e.proto) + '</code> باز شده و «امن» نیست. برای ورود گوگل، فایل را روی یک آدرس https (مثل GitHub Pages) یا http://localhost باز کن.';
+  }
+  if (e.ok) return;
+  const b = $('#envBanner');
+  b.textContent = 'ورود گوگل وقتی فایل مستقیم از گوشی باز می‌شود کار نمی‌کند. لینک https برنامه را باز کنید.';
+  b.hidden = false;
+  $('#btnConnect').disabled = true;
+}
+
+/* این دو مقدار را سازنده سامانه یک بار پر می‌کند (اختیاری) */
+const CONFIG = { clientId: '661288150280-n34i1p02hje5anpe68p2q0dve60v5hh4.apps.googleusercontent.com', projectId: '' };
+
+function applyConfig(){
+  if (CONFIG.clientId && !state.clientId) state.clientId = CONFIG.clientId;
+  if (CONFIG.projectId && !state.projectId) state.projectId = CONFIG.projectId;
+  if (CONFIG.clientId) $('#btnSetup').hidden = true;
+}
+function readInvite(){
+  const q = new URLSearchParams(location.hash.slice(1));
+  const c = q.get('cid'), p = q.get('pid');
+  let changed = false;
+  if (c && /^[\w-]+\.apps\.googleusercontent\.com$/.test(c)){ state.clientId = c; changed = true; }
+  if (p){ state.projectId = p; changed = true; }
+  if (changed) save();
+}
+function copyInvite(){
+  if (!envInfo().ok || !state.clientId){ toast('اول راه‌اندازی مدیر را روی لینک https کامل کنید'); return; }
+  const url = location.origin + location.pathname + '#' + new URLSearchParams({ cid: state.clientId, pid: state.projectId });
+  const manual = () => prompt('این لینک را کپی کنید', url);
+  if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => toast('لینک دعوت کپی شد'), manual); else manual();
+}
+
+/* ---------- state ---------- */
+function load(){
+  try { const s = localStorage.getItem(KEY); if (s) Object.assign(state, JSON.parse(s)); } catch(e){}
+  if (!Array.isArray(state.regions)) state.regions = [];
+  if (!BASE_LAYERS[state.baseLayer]) state.baseLayer = 'google';
+}
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e){} }
+
+/* ---------- Map ---------- */
+function makeTileLayer(key){
+  const cfg = BASE_LAYERS[key];
+  let url = key === 'custom' ? state.customLayerUrl : (cfg && cfg.url);
+  if (!url) return null;
+  baseErr = 0; baseOk = 0;
+  const layer = L.tileLayer(url, {
+    attribution: (cfg && cfg.attr) || 'Custom',
+    subdomains: (cfg && cfg.subdomains) || 'abc',
+    maxZoom: (cfg && cfg.maxZoom) || 19,
+    maxNativeZoom: cfg.maxNativeZoom,
+    opacity: (state.baseOpacity == null ? 100 : state.baseOpacity) / 100,
+    referrerPolicy: 'no-referrer'
+  });
+  layer.on('tileerror', () => { baseErr++; if (baseErr === 3 && baseOk === 0){ toast('تصاویر منبع «' + ((cfg && cfg.label) || key) + '» بارگذاری نشد. منبع دیگری از منوی بالای نقشه انتخاب کن.'); } });
+  layer.on('tileload', () => { baseOk++; });
+  return layer;
+}
+function applyBaseLayer(){
+  if (baseLayerObj){ map.removeLayer(baseLayerObj); baseLayerObj = null; }
+  const layer = makeTileLayer(state.baseLayer);
+  if (!layer){ toast('آدرس تایل خالی است'); return; }
+  baseLayerObj = layer.addTo(map);
+  baseLayerObj.bringToBack();
+  if (geeLayer) geeLayer.bringToFront();
+}
+function setBaseLayerKey(k){
+  if (!BASE_LAYERS[k]) return;
+  state.baseLayer = k; save();
+  if (k === 'custom' && !state.customLayerUrl) toast('آدرس تایل دلخواه را در پنل وارد کن');
+  applyBaseLayer(); syncBaseUI();
+}
+function setBaseOpacity(v){
+  state.baseOpacity = v; save();
+  if (baseLayerObj) baseLayerObj.setOpacity(v / 100);
+  syncBaseUI();
+}
+function syncBaseUI(){
+  const ms = document.getElementById('mapBaseSel'); if (ms) ms.value = state.baseLayer;
+  const mo = document.getElementById('mapOpacity'); if (mo) mo.value = state.baseOpacity;
+  const moo = document.getElementById('mapOpacityOut'); if (moo) moo.textContent = state.baseOpacity + '%';
+  const bs = document.getElementById('baseLayerSide'); if (bs) bs.value = state.baseLayer;
+  const bo = document.getElementById('baseOpacitySide'); if (bo) bo.value = state.baseOpacity;
+  const boo = document.getElementById('baseOpacityOut'); if (boo) boo.textContent = state.baseOpacity + '%';
+  const cb = document.getElementById('customLayerBox'); if (cb) cb.style.display = state.baseLayer === 'custom' ? '' : 'none';
+}
+function addMapLayerControl(){
+  const ctl = L.control({ position:'topright' });
+  ctl.onAdd = function(){
+    const div = L.DomUtil.create('div', 'layer-ctl');
+    div.innerHTML =
+      '<select id="mapBaseSel" title="منبع نقشه">' +
+        Object.entries(BASE_LAYERS).map(([k,v]) => `<option value="${k}">${v.label}</option>`).join('') +
+      '</select>' +
+      '<div class="op"><input type="range" id="mapOpacity" min="0" max="100" title="شفافیت"><span id="mapOpacityOut">100%</span></div>';
+    L.DomEvent.disableClickPropagation(div);
+    L.DomEvent.disableScrollPropagation(div);
+    return div;
+  };
+  ctl.addTo(map);
+  document.getElementById('mapBaseSel').onchange = e => setBaseLayerKey(e.target.value);
+  document.getElementById('mapOpacity').oninput = e => setBaseOpacity(+e.target.value);
+  syncBaseUI();
+}
+function initMap(){
+  map = L.map('map', { center:[32.4279, 53.6880], zoom:5, zoomControl:false });
+  L.control.zoom({ position:'topright' }).addTo(map);
+  addMapLayerControl();
+  applyBaseLayer();
+  map.pm.addControls({
+    position:'topleft',
+    drawMarker:false, drawCircleMarker:false, drawPolyline:false, drawText:false,
+    drawPolygon:true, drawRectangle:true, drawCircle:true,
+    editMode:true, dragMode:true, cutPolygon:false, removalMode:true
+  });
+  map.on('pm:create', e => {
+    if (currentLayer && currentLayer !== e.layer){ try { map.removeLayer(currentLayer); } catch(_){} }
+    currentLayer = e.layer; activeRegionId = null; $('#regionName').value = '';
+    updateButtons();
+  });
+  map.on('pm:remove', e => {
+    if (e.layer === currentLayer){ currentLayer = null; activeRegionId = null; updateButtons(); }
+  });
+}
+
+/* ---------- Regions ---------- */
+function circleToPolygon(circle, n = 64){
+  const c = circle.getLatLng(), r = circle.getRadius(), pts = [];
+  for (let i = 0; i < n; i++){
+    const a = 2 * Math.PI * i / n;
+    pts.push([
+      c.lng + (r / (111320 * Math.cos(c.lat * Math.PI / 180))) * Math.sin(a),
+      c.lat + (r / 111320) * Math.cos(a)
+    ]);
+  }
+  pts.push(pts[0]);
+  return { type:'Polygon', coordinates:[pts] };
+}
+function layerToGeoJSON(layer){
+  if (layer instanceof L.Circle) return circleToPolygon(layer);
+  return layer.toGeoJSON().geometry;
+}
+function renderRegionList(){
+  const el = $('#regionList');
+  if (!state.regions.length){ el.innerHTML = '<div class="help">هنوز ناحیه‌ای ذخیره نشده.</div>'; return; }
+  el.innerHTML = state.regions.map(r =>
+    `<div class="region-item" data-id="${esc(r.id)}">
+      <span class="name">${esc(r.name)}</span>
+      <button data-a="load">بارگذاری</button>
+      <button data-a="del">×</button>
+    </div>`).join('');
+}
+function saveCurrentRegion(){
+  if (!currentLayer) return;
+  const nameInput = $('#regionName').value.trim();
+  const geojson = layerToGeoJSON(currentLayer);
+  if (activeRegionId){
+    const r = state.regions.find(x => x.id === activeRegionId);
+    if (r){ r.geojson = geojson; if (nameInput) r.name = nameInput; save(); renderRegionList(); setStatus('ناحیه به‌روزرسانی شد'); return; }
+  }
+  const name = nameInput || ('ناحیه ' + (state.regions.length + 1));
+  const id = 'r_' + Date.now();
+  state.regions.push({ id, name, geojson });
+  activeRegionId = id;
+  save(); renderRegionList(); setStatus('ناحیه ذخیره شد');
+}
+function loadRegion(id){
+  const r = state.regions.find(x => x.id === id);
+  if (!r) return;
+  if (currentLayer){ try { map.removeLayer(currentLayer); } catch(_){} }
+  const gj = L.geoJSON({ type:'Feature', geometry:r.geojson, properties:{} }, { style:{ color:'#177245', weight:2, fillOpacity:0.08 } });
+  const layer = gj.getLayers()[0].addTo(map);
+  currentLayer = layer; activeRegionId = id;
+  $('#regionName').value = r.name;
+  try { map.fitBounds(layer.getBounds(), { padding:[30,30] }); } catch(_){}
+  updateButtons(); setStatus('بارگذاری شد: ' + r.name);
+}
+function deleteRegion(id){
+  if (!confirm('این ناحیه حذف شود؟')) return;
+  state.regions = state.regions.filter(x => x.id !== id);
+  if (activeRegionId === id) activeRegionId = null;
+  save(); renderRegionList();
+}
+
+/* ---------- Datasets ---------- */
+function populateDatasets(){
+  $('#dataset').innerHTML = Object.entries(DATASETS).map(([k,d]) => `<option value="${k}">${d.label}</option>`).join('');
+  $('#dataset').value = state.dataset;
+  updateCloudBox();
+}
+function updateCloudBox(){
+  const ds = DATASETS[state.dataset];
+  $('#cloudBox').style.display = (ds && ds.cloudField) ? '' : 'none';
+}
+
+/* ---------- Auth (OAuth) ---------- */
+function errMsg(err){
+  if (!err) return 'نامشخص';
+  if (typeof err === 'string') return err;
+  return err.message || err.reason || (err.details && JSON.stringify(err.details)) || JSON.stringify(err);
+}
+function withTimeout(p, ms, msg){
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+}
+function connectOAuth(){
+  const clientId = (state.clientId || '').trim(), projectId = $('#projectId').value.trim();
+  if (!clientId){ $('#setup').showModal(); return; }
+  if (!projectId){ toast('Project ID را وارد کنید'); $('#projectId').focus(); return; }
+  if (!window.ee || !window.google){ setLog('کتابخانه‌های گوگل بارگذاری نشدند. اینترنت یا VPN را بررسی کنید.'); return; }
+  const done = () => { $('#btnConnect').disabled = false; };
+  const fail = m => { setStatus('خطا'); setLog('اتصال برقرار نشد: ' + m); done(); };
+  setStatus('در حال اتصال'); setLog(''); $('#btnConnect').disabled = true;
+  google.accounts.oauth2.initTokenClient({
+    client_id: clientId,
+    scope: 'https://www.googleapis.com/auth/earthengine https://www.googleapis.com/auth/cloud-platform',
+    error_callback: e => fail(e.type === 'popup_failed_to_open' ? 'پنجره ورود مسدود شد؛ به مرورگر اجازه دهید.' : 'پنجره ورود بسته شد.'),
+    callback: res => {
+      if (!res.access_token) return fail(res.error || 'اجازه دسترسی داده نشد');
+      ee.data.setAuthToken(clientId, 'Bearer', res.access_token, Number(res.expires_in), [], () => {
+        try { if (ee.data.setProject) ee.data.setProject(projectId); } catch(_){}
+        ee.initialize(null, null, () => {
+          eeReady = true; setStatus('متصل'); done();
+          $('#btnDisconnect').disabled = false; updateButtons(); toast('به Earth Engine وصل شد');
+        }, e => fail(errMsg(e)), null, null, projectId);
+      }, false);
+    }
+  }).requestAccessToken();
+}
+function disconnectGEE(){
+  eeReady = false;
+  setStatus('قطع شد');
+  $('#btnDisconnect').disabled = true;
+  clearGeeLayer();
+  updateButtons();
+}
+
+/* ---------- GEE layer ---------- */
+async function showGeeLayer(){
+  if (!eeReady){ toast('اول به GEE وصل شو'); return; }
+  if (!currentLayer){ toast('اول یک ناحیه رسم یا انتخاب کن'); return; }
+  const ds = DATASETS[$('#dataset').value];
+  if (!ds) return;
+  setStatus('ساخت لایه...');
+  try {
+    const geom = layerToGeoJSON(currentLayer);
+    const region = ee.Geometry(geom);
+    let img;
+    if (ds.image) img = ee.Image(ds.image);
+    else if (ds.mosaic) img = ee.ImageCollection(ds.mosaic).first();
+    else {
+      let col = ee.ImageCollection(ds.collection).filterBounds(region).filterDate(state.dateFrom, state.dateTo);
+      if (ds.cloudField) col = col.filter(ee.Filter.lt(ds.cloudField, state.cloudMax));
+      img = col.median();
+      if (ds.index) img = img.normalizedDifference(ds.index);
+    }
+    img = img.clip(region);
+    const mapId = await withTimeout(new Promise((res, rej) => {
+      img.getMapId(Object.assign(ds.bands ? { bands: ds.bands } : {}, ds.vis, ds.vis.palette ? { palette: ds.vis.palette.join(',') } : {}), (data, e) => e ? rej(new Error(e)) : res(data));
+    }), 60000, 'پاسخی از GEE نیامد (شاید تصویری پیدا نشد)');
+    if (!mapId || !mapId.mapid) throw new Error('تصویری برای این بازه/فیلتر پیدا نشد');
+    let url = mapId.urlFormat;
+    if (!url){
+      url = `https://earthengine.googleapis.com/v1/${mapId.mapid}/tiles/{z}/{x}/{y}`;
+      if (mapId.token) url += '?token=' + encodeURIComponent(mapId.token);
+    }
+    clearGeeLayer();
+    geeLayer = L.tileLayer(url, { attribution:'GEE', maxZoom:19 }).addTo(map);
+    geeLayer.on('tileerror', () => toast('تایل‌های لایهٔ GEE بارگذاری نشد؛ URL/توکن را بررسی کن'));
+    try { currentLayer.bringToFront(); } catch(_){}
+    $('#btnClearLayer').disabled = false;
+    setStatus('لایه نمایش داده شد');
+  } catch(err){
+    console.error(err);
+    setStatus('خطا در ساخت لایه');
+    toast('خطا: ' + errMsg(err));
+  }
+}
+function clearGeeLayer(){
+  if (geeLayer){ map.removeLayer(geeLayer); geeLayer = null; }
+  $('#btnClearLayer').disabled = true;
+}
+function updateButtons(){
+  $('#btnSave').disabled = !currentLayer;
+  $('#btnShowLayer').disabled = !(eeReady && currentLayer);
+}
+
+/* ---------- Events ---------- */
+function wireEvents(){
+  $('#projectId').oninput = e => { state.projectId = e.target.value; save(); };
+  $('#clientId').oninput = e => { state.clientId = e.target.value.trim(); save(); };
+  $('#btnSetup').onclick = () => $('#setup').showModal();
+  $('#btnShare').onclick = copyInvite;
+
+  $('#btnConnect').onclick = connectOAuth;
+  $('#btnDisconnect').onclick = disconnectGEE;
+
+  $('#btnSave').onclick = saveCurrentRegion;
+  $('#regionList').onclick = e => {
+    const btn = e.target.closest('button'); if (!btn) return;
+    const id = e.target.closest('.region-item').dataset.id;
+    if (btn.dataset.a === 'load') loadRegion(id);
+    if (btn.dataset.a === 'del') deleteRegion(id);
+  };
+  $('#btnExport').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type:'application/json' }));
+    a.download = 'gee-regions.json'; a.click();
+  };
+  $('#btnImport').onclick = () => $('#importFile').click();
+  $('#importFile').onchange = async e => {
+    try {
+      const d = JSON.parse(await e.target.files[0].text());
+      if (Array.isArray(d.regions)){ state.regions = d.regions; save(); renderRegionList(); toast('نواحی وارد شد'); }
+      else alert('فایل معتبر نیست');
+    } catch(_){ alert('فایل معتبر نیست'); }
+    e.target.value = '';
+  };
+
+  $('#baseLayerSide').onchange = e => setBaseLayerKey(e.target.value);
+  $('#baseOpacitySide').oninput = e => setBaseOpacity(+e.target.value);
+  $('#customLayerUrl').oninput = e => { state.customLayerUrl = e.target.value; save(); };
+  $('#customLayerUrl').onchange = () => { if (state.baseLayer === 'custom') applyBaseLayer(); };
+
+  $('#dataset').onchange = e => { state.dataset = e.target.value; save(); updateCloudBox(); };
+  $('#dateFrom').onchange = e => { state.dateFrom = e.target.value; save(); };
+  $('#dateTo').onchange = e => { state.dateTo = e.target.value; save(); };
+  $('#cloudMax').oninput = e => { state.cloudMax = +e.target.value; $('#cloudOut').textContent = state.cloudMax + '%'; save(); };
+  $('#btnShowLayer').onclick = showGeeLayer;
+  $('#btnClearLayer').onclick = clearGeeLayer;
+}
+function populateBaseSide(){
+  $('#baseLayerSide').innerHTML = Object.entries(BASE_LAYERS).map(([k,v]) => `<option value="${k}">${v.label}</option>`).join('');
+}
+function initUI(){
+  populateBaseSide();
+  $('#projectId').value = state.projectId || '';
+  $('#clientId').value = state.clientId || '';
+  $('#customLayerUrl').value = state.customLayerUrl || '';
+  $('#baseOpacitySide').value = state.baseOpacity;
+  $('#baseOpacityOut').textContent = state.baseOpacity + '%';
+  $('#dateFrom').value = state.dateFrom;
+  $('#dateTo').value = state.dateTo;
+  $('#cloudMax').value = state.cloudMax;
+  $('#cloudOut').textContent = state.cloudMax + '%';
+  syncBaseUI();
+  refreshEnv();
+}
+
+load();
+applyConfig();
+readInvite();
+populateDatasets();
+initUI();
+initMap();
+wireEvents();
+renderRegionList();
+setStatus('آماده');
+</script>
+</body>
+</html>
