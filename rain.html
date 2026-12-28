@@ -3,16 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>افزودن بارش حوضه به فایل کیفیت آب</title>
+<title>افزودن بارش حوضه به فایل کیفیت آب + نقشه GIS</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 :root{color-scheme:light dark}
-body{font-family:Tahoma,sans-serif;max-width:640px;margin:auto;padding:12px;line-height:1.8}
+body{font-family:Tahoma,sans-serif;max-width:780px;margin:auto;padding:12px;line-height:1.8}
 input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:8px;margin:4px 0}
-#map{height:300px;direction:ltr}
-body{padding-bottom:40vh}
-#bar{position:fixed;bottom:0;left:0;right:0;z-index:2000;max-height:35vh;overflow:auto;padding:10px;white-space:pre-wrap;font-size:14px;background:#0b4f5c;color:#fff}
+button{background:#555;color:#fff;border:0;border-radius:6px;padding:10px;margin:4px 0;cursor:pointer}
+button:disabled{opacity:.55}
+.btn-alt{background:#0b6e7f;color:#fff;border:0;border-radius:6px;padding:8px;cursor:pointer}
+#map{height:380px;direction:ltr;border-radius:8px;border:1px solid #8884;z-index:1}
+body{padding-bottom:45vh}
+#bar{position:fixed;bottom:0;left:0;right:0;z-index:2000;max-height:35vh;overflow:auto;padding:10px;white-space:pre-wrap;font-size:14px;background:#0b4f5c;color:#fff;direction:rtl}
 #conn{font-weight:bold}
+.map-wrap{position:relative;direction:ltr}
+.map-hud{position:absolute;z-index:1000;pointer-events:none}
+.north-arrow{top:10px;right:10px;background:rgba(255,255,255,.9);color:#111;border-radius:8px;padding:4px 7px;box-shadow:0 2px 8px #0004;display:flex;flex-direction:column;align-items:center;font:bold 12px Tahoma;direction:ltr}
+.coord-readout{bottom:10px;right:10px;background:rgba(0,0,0,.72);color:#fff;padding:3px 8px;border-radius:6px;font:12px monospace;direction:ltr}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+@media(max-width:540px){.grid3{grid-template-columns:1fr 1fr}}
+.chip{display:flex;align-items:center;gap:6px;background:#8881;border:1px solid #8884;border-radius:8px;padding:6px 8px;margin:0;font-size:13px;cursor:pointer;user-select:none}
+.chip input{width:auto;margin:0;padding:0}
+.chip span{flex:1;text-align:right}
+details.panel{border:1px solid #8884;border-radius:8px;padding:8px;margin:8px 0;background:#8880}
+details.panel summary{cursor:pointer;font-weight:bold}
+.gis-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+@media(max-width:540px){.gis-actions{grid-template-columns:1fr}}
+#gisPreviewWrap{margin-top:8px;display:none;text-align:center}
+#gisPreviewWrap img{max-width:100%;border:1px solid #8886;border-radius:6px}
+.range-row{display:flex;align-items:center;gap:8px;margin:4px 0}
+.range-row input[type=range]{flex:1;margin:0;padding:0}
+.range-val{font:12px monospace;min-width:38px;text-align:center}
+.small{font-size:12px;opacity:.88}
 </style>
 </head>
 <body>
@@ -23,29 +46,92 @@ body{padding-bottom:40vh}
 <label>طول ایستگاه<input id="lon" type="number" step="any" value="53.31917"></label>
 <label>شعاع جست‌وجوی آبراهه (سلول ۴۵۰ متری)<input id="snap" type="number" value="3"></label>
 <button id="basin">۲. استخراج حوضه</button>
-<div id="map"></div>
+
+<details class="panel" open>
+ <summary>تنظیمات نقشه و نمایش GIS</summary>
+ <div class="grid2">
+  <label>حالت نقشه<select id="basemap">
+    <option value="street">خیابانی (OpenStreetMap)</option>
+    <option value="satellite">ماهواره‌ای (Esri World Imagery)</option>
+    <option value="hybrid">ماهواره‌ای + مرز/نام (Hybrid)</option>
+    <option value="topo">توپوگرافی (OpenTopoMap)</option>
+    <option value="terrain">برجستگی/ناهمواری (Esri Shaded Relief)</option>
+    <option value="dark">تیره (CARTO Dark)</option>
+    <option value="positron">روشن (CARTO Light)</option>
+  </select></label>
+  <div>
+    <label class="small">شفافیت پرکردن حوضه</label>
+    <div class="range-row"><input id="fillOpacity" type="range" min="0.1" max="0.85" step="0.05" value="0.38"><span id="fillOpacityVal" class="range-val">0.38</span></div>
+  </div>
+ </div>
+ <div class="grid3" style="margin-top:6px">
+   <label class="chip"><input type="checkbox" id="chkBasin" checked><span>حوضه آبریز</span></label>
+   <label class="chip"><input type="checkbox" id="chkChannel" checked><span>آبراهه اصلی</span></label>
+   <label class="chip"><input type="checkbox" id="chkMarkers" checked><span>ایستگاه و خروجی</span></label>
+   <label class="chip"><input type="checkbox" id="chkGrid"><span>شبکه سلولی ۴۵۰m</span></label>
+   <label class="chip"><input type="checkbox" id="chkHydro" checked><span>رودخانه/عوارض</span></label>
+   <label class="chip"><input type="checkbox" id="chkGraticule" checked><span>خطوط مختصات</span></label>
+ </div>
+</details>
+
+<div class="map-wrap">
+  <div id="map"></div>
+  <div id="northArrow" class="map-hud north-arrow">
+    <svg width="18" height="24" viewBox="0 0 18 24"><path d="M9 1 L16 23 L9 18 L2 23 Z" fill="#e53935" stroke="#111" stroke-width="1.2"/></svg>
+    <span>N</span>
+  </div>
+  <div id="coordReadout" class="map-hud coord-readout">lat, lon</div>
+</div>
+
+<details class="panel" open>
+ <summary>خروجی‌های GIS حوضه (نقشه، GeoJSON، KML، Shapefile)</summary>
+ <div class="gis-actions">
+   <button id="btnPreviewGis" class="btn-alt">پیش‌نمایش نقشه GIS</button>
+   <button id="btnExportPng" class="btn-alt">دانلود تصویر نقشه (PNG)</button>
+   <button id="btnExportGeoJSON" class="btn-alt">خروجی GeoJSON</button>
+   <button id="btnExportKML" class="btn-alt">خروجی KML</button>
+   <button id="btnExportSHP" class="btn-alt">خروجی Shapefile (ZIP)</button>
+   <button id="btnExportPngGeo" class="btn-alt">PNG + World File (ZIP)</button>
+ </div>
+ <div class="grid2" style="margin-top:6px">
+   <label class="chip"><input type="checkbox" id="embedMapXlsx" checked><span>درج تصویر نقشه در شیت map_gis اکسل خروجی</span></label>
+   <label class="chip"><input type="checkbox" id="chkExportGrid" checked><span>نمایش شبکه سلولی در خروجی تصویر</span></label>
+ </div>
+ <div id="gisPreviewWrap"><img id="gisPreview" alt="GIS Map Preview"></div>
+ <div class="small" style="margin-top:6px">خروجی تصویر شامل کادر نقشه، راهنمای عوارض، مقیاس، شمال، شبکه مختصات، مساحت و مشخصات حوضه است. World File با سیستم EPSG:3857 تولید می‌شود.</div>
+</details>
+
 <label>قالب فایل<select id="fmt"><option value="own">فایل ما (Sal-B, Mah-B, Rooz-B)</option><option value="std">استاندارد (ستون date میلادی)</option></select></label>
 <button id="tpl">دانلود نمونهٔ قالب استاندارد</button>
 <input id="file" type="file" accept=".xlsx">
 <button id="run">۳. محاسبهٔ بارش و دریافت اکسل</button>
+
 <div id="bar"><div id="conn">اتصال: وارد نشده‌اید</div><div id="log"></div></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/shp-write@0.4.1/dist/shp-write.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@google/earthengine@1.7.57/build/ee_api_js.js"></script>
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
 const CLIENT_ID = '661288150280-n34i1p02hje5anpe68p2q0dve60v5hh4.apps.googleusercontent.com';
-const TOKEN_KEY = 'gee-token-v1';          // shared with the main page
+const TOKEN_KEY = 'gee-token-v1';
 const SOURCES = [
-  { name:'IMERG',  id:'NASA/GPM_L3/IMERG_V07',    band:'precipitation', factor:0.5 }, // mm/h, half-hourly
-  { name:'CHIRPS', id:'UCSB-CHG/CHIRPS/DAILY',    band:'precipitation', factor:1 }    // mm/day
+  { name:'IMERG',  id:'NASA/GPM_L3/IMERG_V07',    band:'precipitation', factor:0.5 },
+  { name:'CHIRPS', id:'UCSB-CHG/CHIRPS/DAILY',    band:'precipitation', factor:1 }
 ];
 const DAY = 86400000, $ = s => document.querySelector(s);
 const log = t => $('#log').textContent = t;
 const iso = t => new Date(t).toISOString().slice(0,10);
-let ready = false, basin = null, map, shapes;
-addEventListener('error', e => log('خطای برنامه: ' + e.message));
+const MERC_R = 40075016.68557849;
+let ready = false, basin = null, map;
+let connecting = null;
+
+addEventListener('error', e => {
+  if (e?.target && e.target !== window && e.target.tagName) return;
+  log('خطای برنامه: ' + (e.message || e.error?.message || e));
+});
 addEventListener('unhandledrejection', e => log('خطا: ' + (e.reason?.message || e.reason)));
 
 /* ---- Jalali to Gregorian (UTC milliseconds) ---- */
@@ -60,8 +146,7 @@ function jalali(jy, jm, jd){
 }
 
 /* ---- Session ---- */
-const conn = t => $('#conn').textContent = 'اتصال: ' + t;    // never overwritten by other messages
-let connecting = null;
+const conn = t => $('#conn').textContent = 'اتصال: ' + t;
 function start(s){
   ready = false; conn('ورود انجام شد، در حال اتصال به Earth Engine...');
   connecting = new Promise(resolve => {
@@ -69,7 +154,7 @@ function start(s){
     setTimeout(() => { if (!ready) fail('پاسخی از Earth Engine نیامد؛ VPN را بررسی و دوباره وارد شوید'); }, 90000);
     try {
       ee.data.setAuthToken(CLIENT_ID, 'Bearer', s.token, Math.floor((s.expiresAt-Date.now())/1000), [], () => {
-        ee.initialize(null, null, () => { ready = true; conn('متصل شد ✓'); resolve(); }, e => fail(e?.message || e), null, s.projectId);
+        ee.initialize(null, null, () => { ready = true; conn('متصل شد ✓'); resolve(); }, e => fail(e?.message || e?.error || JSON.stringify(e)), null, s.projectId);
       }, false);
     } catch(e){ fail(e.message); }
   });
@@ -84,71 +169,1265 @@ $('#login').onclick = () => {
     callback: r => {
       if (!r.access_token) return conn('ورود انجام نشد: ' + (r.error || 'بدون توکن'));
       const s = { token:r.access_token, expiresAt:Date.now()+r.expires_in*1000, clientId:CLIENT_ID, projectId };
-      localStorage.setItem(TOKEN_KEY, JSON.stringify(s)); start(s);
-    }
-    , error_callback: e => conn('پنجرهٔ ورود باز نشد یا بسته شد: ' + e.type)
-  }).requestAccessToken({ prompt:'' });
+      try { localStorage.setItem(TOKEN_KEY, JSON.stringify(s)); } catch(_){}
+      start(s);
+    },
+    error_callback: e => conn('پنجرهٔ ورود باز نشد یا بسته شد: ' + (e.message || e.type))
+  }).requestAccessToken({ prompt:'select_account' });
 };
 const evaluate = obj => new Promise((res, rej) => obj.evaluate((v, e) => e ? rej(new Error(e)) : res(v)));
 
-/* ---- Catchment: HydroSHEDS 15 arc-second flow direction ---- */
+/* ---- Catchment trace ---- */
 function trace(dir, acc, row, col, radius){
   const H = dir.length, W = dir[0].length;
+  row = Math.min(Math.max(row, 0), H-1);
+  col = Math.min(Math.max(col, 0), W-1);
   let best = [row, col];
-  for (let r=row-radius; r<=row+radius; r++) for (let c=col-radius; c<=col+radius; c++)
-    if (acc[r]?.[c] > acc[best[0]][best[1]]) best = [r, c];
-  // ESRI D8 codes and the step each one takes (row, column)
+  let bestAcc = acc[best[0]]?.[best[1]] ?? -1;
+  const r0 = Math.max(0, row-radius), r1 = Math.min(H-1, row+radius);
+  const c0 = Math.max(0, col-radius), c1 = Math.min(W-1, col+radius);
+  for (let r=r0; r<=r1; r++) for (let c=c0; c<=c1; c++){
+    const v = acc[r]?.[c];
+    if (v != null && v > bestAcc){ bestAcc = v; best = [r,c]; }
+  }
   const step = {1:[0,1],2:[1,1],4:[1,0],8:[1,-1],16:[0,-1],32:[-1,-1],64:[-1,0],128:[-1,1]};
   const inside = new Set([best[0]*W+best[1]]), stack = [best];
   let edge = false;
   while (stack.length){
-    const [r, c] = stack.pop();
+    const [r,c] = stack.pop();
     if (r===0 || c===0 || r===H-1 || c===W-1) edge = true;
     for (const [code, [dr, dc]] of Object.entries(step)){
-      const y = r-dr, x = c-dc, k = y*W+x;            // neighbour that would drain into (r,c)
-      if (dir[y]?.[x] === +code && !inside.has(k)){ inside.add(k); stack.push([y, x]); }
+      const y = r-dr, x = c-dc, k = y*W+x;
+      if (dir[y]?.[x] === +code && !inside.has(k)){ inside.add(k); stack.push([y,x]); }
     }
   }
-  return { best, inside, edge, W };
+  return { best, inside, edge, W, H };
 }
+
+/* ---- Vector boundary from grid cells ---- */
+function buildBoundaryRings(inside, W, west, north, n){
+  const edges = [];
+  const has = (r,c) => inside.has(r*W + c);
+  inside.forEach(k => {
+    const r = Math.floor(k / W), c = k % W;
+    if (!has(r-1,c)) edges.push([c, r, c+1, r]);
+    if (!has(r,c+1)) edges.push([c+1, r, c+1, r+1]);
+    if (!has(r+1,c)) edges.push([c+1, r+1, c, r+1]);
+    if (!has(r,c-1)) edges.push([c, r+1, c, r]);
+  });
+  const vkey = (x,y) => x + ',' + y;
+  const startMap = new Map();
+  edges.forEach((e,i) => {
+    const k = vkey(e[0], e[1]);
+    if (!startMap.has(k)) startMap.set(k, []);
+    startMap.get(k).push(i);
+  });
+  const used = new Uint8Array(edges.length);
+  const rings = [];
+  const dirAngle = (x1,y1,x2,y2) => Math.atan2(y2-y1, x2-x1);
+  for (let i=0; i<edges.length; i++){
+    if (used[i]) continue;
+    let cur = i, firstStart = null, lastEnd = null, guard = 0;
+    const pts = [];
+    while (cur !== undefined && !used[cur] && guard++ < edges.length + 5){
+      used[cur] = 1;
+      const [x1,y1,x2,y2] = edges[cur];
+      if (!firstStart) firstStart = [x1,y1];
+      pts.push([west + x1/n, north - y1/n]);
+      lastEnd = [x2,y2];
+      const ang = dirAngle(x1,y1,x2,y2);
+      const cand = startMap.get(vkey(x2,y2)) || [];
+      let nxt;
+      if (cand.length === 1){
+        if (!used[cand[0]]) nxt = cand[0];
+      } else if (cand.length > 1){
+        let bestDiff = Infinity;
+        for (const ci of cand){
+          if (used[ci]) continue;
+          const e2 = edges[ci];
+          const a2 = dirAngle(e2[0], e2[1], e2[2], e2[3]);
+          let diff = a2 - ang;
+          while (diff < 0) diff += Math.PI*2;
+          while (diff >= Math.PI*2) diff -= Math.PI*2;
+          if (diff < bestDiff){ bestDiff = diff; nxt = ci; }
+        }
+      }
+      if (nxt === undefined) break;
+      cur = nxt;
+    }
+    if (pts.length >= 3){
+      const [sx, sy] = pts[0];
+      pts.push([sx, sy]);
+      rings.push(pts);
+    }
+  }
+  return rings;
+}
+function ringSignedArea(ring){
+  let s = 0;
+  for (let i=0; i<ring.length-1; i++){
+    s += ring[i][0]*ring[i+1][1] - ring[i+1][0]*ring[i][1];
+  }
+  return s/2;
+}
+function pointInRing(pt, ring){
+  let inside = false;
+  for (let i=0, j=ring.length-1; i<ring.length; j=i++){
+    const xi=ring[i][0], yi=ring[i][1], xj=ring[j][0], yj=ring[j][1];
+    const intersect = ((yi>pt[1]) !== (yj>pt[1])) &&
+      (pt[0] < (xj-xi)*(pt[1]-yi)/((yj-yi)||1e-30)+xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+function groupRings(rings){
+  const items = rings.map(r => ({ ring:r, area:Math.abs(ringSignedArea(r)) }));
+  items.sort((a,b) => b.area - a.area);
+  const outers = [];
+  for (const it of items){
+    let parent = null;
+    for (const o of outers){
+      if (o.area > it.area && pointInRing(it.ring[0], o.ring)){
+        if (!parent || o.area < parent.area) parent = o;
+      }
+    }
+    if (parent){
+      if (!parent.holes) parent.holes = [];
+      parent.holes.push(it.ring);
+    } else {
+      it.holes = [];
+      outers.push(it);
+    }
+  }
+  return outers.map(o => [o.ring, ...o.holes]);
+}
+function normalizeWinding(ring, wantCCW){
+  const area = ringSignedArea(ring);
+  const isCCW = area > 0;
+  if (isCCW !== wantCCW) return [...ring].reverse();
+  return ring;
+}
+function basinGeometry(normalize=true){
+  let polys;
+  if (basin.boundaryPolygons?.length){
+    polys = basin.boundaryPolygons.map(poly => poly.map((ring, idx) => {
+      let r = ring;
+      if (normalize) r = normalizeWinding(ring, idx === 0);
+      return r.map(([lon,lat]) => [+lon.toFixed(7), +lat.toFixed(7)]);
+    }));
+  } else {
+    polys = (basin.rects || []).map(([w,s,e,n]) => [[
+      [+w.toFixed(7), +s.toFixed(7)], [+e.toFixed(7), +s.toFixed(7)],
+      [+e.toFixed(7), +n.toFixed(7)], [+w.toFixed(7), +n.toFixed(7)],
+      [+w.toFixed(7), +s.toFixed(7)]
+    ]]);
+  }
+  return polys.length === 1
+    ? { type:'Polygon', coordinates: polys[0] }
+    : { type:'MultiPolygon', coordinates: polys };
+}
+
+/* ---- Main channel path ---- */
+function buildMainChannel(dir, acc, inside, W, best, west, north, n){
+  const step = {1:[0,1],2:[1,1],4:[1,0],8:[1,-1],16:[0,-1],32:[-1,-1],64:[-1,0],128:[-1,1]};
+  let cur = [best[0], best[1]];
+  const visited = new Set([cur[0]*W+cur[1]]);
+  const pathCells = [cur];
+  for (let guard=0; guard<6000; guard++){
+    let bestPred = null, bestAcc = -1;
+    for (const [code, [dr,dc]] of Object.entries(step)){
+      const y = cur[0] - dr, x = cur[1] - dc;
+      if (dir[y]?.[x] === +code){
+        const k = y*W + x;
+        if (inside.has(k) && !visited.has(k)){
+          const a = acc[y]?.[x] ?? -1;
+          if (a > bestAcc){ bestAcc = a; bestPred = [y,x]; }
+        }
+      }
+    }
+    if (!bestPred) break;
+    cur = bestPred;
+    visited.add(cur[0]*W+cur[1]);
+    pathCells.push(cur);
+  }
+  pathCells.reverse();
+  return {
+    latlng: pathCells.map(([r,c]) => [north - (r+0.5)/n, west + (c+0.5)/n]),
+    lonlat: pathCells.map(([r,c]) => [west + (c+0.5)/n, north - (r+0.5)/n]),
+    cells: pathCells
+  };
+}
+
+/* ---- Map init & layers ---- */
+const BASEMAPS = {
+  street: { name:'خیابانی (OpenStreetMap)', url:'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attr:'© OpenStreetMap', maxNativeZoom:19 },
+  satellite: { name:'ماهواره‌ای (Esri World Imagery)', url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attr:'© Esri World Imagery', maxNativeZoom:19 },
+  hybrid: { name:'ماهواره‌ای + مرز/نام (Hybrid)', url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attr:'© Esri World Imagery', maxNativeZoom:19,
+    overlayUrl:'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', overlayAttr:'© Esri Reference', overlayOpacity:0.9 },
+  topo: { name:'توپوگرافی (OpenTopoMap)', url:'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', attr:'© OpenTopoMap', maxNativeZoom:17 },
+  terrain: { name:'برجستگی/ناهمواری (Esri Shaded Relief)', url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}', attr:'© Esri Shaded Relief', maxNativeZoom:13,
+    overlayUrl:'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', overlayAttr:'© OpenStreetMap', overlayOpacity:0.45 },
+  dark: { name:'تیره (CARTO Dark)', url:'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png', attr:'© CARTO', maxNativeZoom:19 },
+  positron: { name:'روشن (CARTO Light)', url:'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png', attr:'© CARTO', maxNativeZoom:19 }
+};
+let baseLayer = null, baseOverlayLayer = null, hydroLayer = null;
+let basinLayerGroup = null, basinPolyLayer = null, basinCasingLayer = null;
+let basinGridLayer = null, channelLayer = null, markerLayer = null;
+let graticuleLayer = null, graticuleVisible = false;
+
+map = L.map('map', { zoomControl:true }).setView([36.25, 53.4], 9);
+map.createPane('graticulePane').style.zIndex = 350;
+map.createPane('basinPane').style.zIndex = 410;
+map.createPane('gridPane').style.zIndex = 430;
+map.createPane('channelPane').style.zIndex = 450;
+L.control.scale({ imperial:false, position:'bottomleft' }).addTo(map);
+
+function setBasemap(key){
+  if (baseLayer) map.removeLayer(baseLayer);
+  if (baseOverlayLayer){ map.removeLayer(baseOverlayLayer); baseOverlayLayer = null; }
+  const b = BASEMAPS[key] || BASEMAPS.street;
+  baseLayer = L.tileLayer(b.url, { attribution:b.attr, maxZoom:20, maxNativeZoom:b.maxNativeZoom || 19 }).addTo(map);
+  baseLayer.bringToBack();
+  if (b.overlayUrl){
+    baseOverlayLayer = L.tileLayer(b.overlayUrl, {
+      attribution:b.overlayAttr || '', maxZoom:20,
+      maxNativeZoom: b.overlayUrl.includes('opentopomap') ? 17 : 19,
+      opacity: b.overlayOpacity ?? 0.85
+    }).addTo(map);
+  }
+}
+
+hydroLayer = L.tileLayer(
+  'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Hydro_Reference_Overlay/MapServer/tile/{z}/{y}/{x}',
+  { attribution:'© Esri Hydro', maxZoom:20, maxNativeZoom:19, opacity:0.85 }
+);
+
+/* ---- Graticule on interactive map ---- */
+function niceStep(span){
+  const raw = span / 6;
+  if (!isFinite(raw) || raw <= 0) return 0.01;
+  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  const f = raw / pow;
+  const nf = f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10;
+  return nf * pow;
+}
+function drawGraticule(){
+  if (!graticuleLayer) return;
+  graticuleLayer.clearLayers();
+  if (!graticuleVisible) return;
+  const b = map.getBounds();
+  if (!b.isValid()) return;
+  const span = Math.max(b.getEast()-b.getWest(), b.getNorth()-b.getSouth());
+  const step = niceStep(span);
+  const baseKey = $('#basemap').value;
+  const dark = ['dark','satellite','hybrid'].includes(baseKey);
+  const style = {
+    pane:'graticulePane', color: dark ? '#ffffff' : '#163a4a',
+    weight:1, opacity: dark ? 0.5 : 0.42, dashArray:'4 4', interactive:false
+  };
+  const labelBg = dark ? 'rgba(0,0,0,.55)' : 'rgba(255,255,255,.88)';
+  const labelColor = dark ? '#fff' : '#111';
+  const makeLabel = (txt) => L.divIcon({
+    className:'',
+    html:`<span style="background:${labelBg};color:${labelColor};padding:1px 4px;border-radius:3px;font:11px monospace;white-space:nowrap">${txt}</span>`,
+    iconSize:[54,16], iconAnchor:[27,8]
+  });
+  let lines = 0;
+  const lonStart = Math.ceil(b.getWest()/step)*step;
+  const lonEnd = Math.floor(b.getEast()/step)*step;
+  for (let lon=lonStart; lon<=lonEnd+1e-9 && lines<28; lon+=step, lines++){
+    graticuleLayer.addLayer(L.polyline([[b.getSouth(), lon],[b.getNorth(), lon]], style));
+    graticuleLayer.addLayer(L.marker([b.getNorth(), lon], {
+      icon: makeLabel(lon.toFixed(2) + '°E'), pane:'graticulePane', interactive:false, keyboard:false
+    }));
+  }
+  lines = 0;
+  const latStart = Math.ceil(b.getSouth()/step)*step;
+  const latEnd = Math.floor(b.getNorth()/step)*step;
+  for (let lat=latStart; lat<=latEnd+1e-9 && lines<28; lat+=step, lines++){
+    graticuleLayer.addLayer(L.polyline([[lat, b.getWest()],[lat, b.getEast()]], style));
+    graticuleLayer.addLayer(L.marker([lat, b.getWest()], {
+      icon: makeLabel(lat.toFixed(2) + '°N'), pane:'graticulePane', interactive:false, keyboard:false
+    }));
+  }
+}
+function setGraticuleVisible(v){
+  graticuleVisible = v;
+  if (!graticuleLayer) graticuleLayer = L.layerGroup();
+  if (v){ graticuleLayer.addTo(map); drawGraticule(); }
+  else { map.removeLayer(graticuleLayer); graticuleLayer.clearLayers(); }
+}
+
+/* ---- Basin layers ---- */
+function buildBasinLayer(){
+  if (basinLayerGroup){ map.removeLayer(basinLayerGroup); basinLayerGroup = null; basinPolyLayer = null; basinCasingLayer = null; }
+  if (!basin) return;
+  const geom = basinGeometry(false);
+  const fillOp = +$('#fillOpacity').value;
+  basinCasingLayer = L.geoJSON(geom, {
+    pane:'basinPane', interactive:false,
+    style:{ color:'#052a38', weight:6, opacity:0.8, fill:false }
+  });
+  basinPolyLayer = L.geoJSON(geom, {
+    pane:'basinPane',
+    style:{ color:'#00e5ff', weight:2.8, opacity:1, fillColor:'#29b6f6', fillOpacity:fillOp },
+    onEachFeature:(f, layer) => {
+      layer.bindPopup(`<div dir="rtl"><b>حوضه آبریز بالادست</b><br>مساحت: ${basin.area.toFixed(0)} کیلومتر مربع<br>سلول‌ها: ${basin.cells.length}<br>خروجی: ${basin.outLat.toFixed(4)}, ${basin.outLon.toFixed(4)}</div>`);
+    }
+  });
+  basinLayerGroup = L.layerGroup([basinCasingLayer, basinPolyLayer]);
+  if ($('#chkBasin').checked) basinLayerGroup.addTo(map);
+}
+function buildGridLayer(){
+  if (basinGridLayer){ map.removeLayer(basinGridLayer); basinGridLayer = null; }
+  if (!basin || !$('#chkGrid').checked) return;
+  const renderer = L.canvas({ pane:'gridPane', padding:0.5 });
+  basinGridLayer = L.layerGroup();
+  const W = basin.W, n = basin.n, west = basin.west, north = basin.north;
+  const cells = basin.cells;
+  if (cells.length <= 12000){
+    for (const k of cells){
+      const r = Math.floor(k/W), c = k % W;
+      const top = north - r/n, bottom = top - 1/n;
+      const left = west + c/n, right = left + 1/n;
+      L.rectangle([[bottom,left],[top,right]], {
+        renderer, stroke:true, weight:0.6, color:'rgba(255,255,255,0.68)', fill:false, interactive:false
+      }).addTo(basinGridLayer);
+    }
+  } else {
+    const rowsSet = new Set(), colsSet = new Set();
+    cells.forEach(k => { rowsSet.add(Math.floor(k/W)); colsSet.add(k%W); });
+    rowsSet.forEach(r => {
+      const top = north - r/n, bottom = top - 1/n;
+      L.polyline([[bottom,west],[bottom,basin.east]], { renderer, weight:0.5, color:'rgba(255,255,255,.5)', interactive:false }).addTo(basinGridLayer);
+      L.polyline([[top,west],[top,basin.east]], { renderer, weight:0.5, color:'rgba(255,255,255,.5)', interactive:false }).addTo(basinGridLayer);
+    });
+    colsSet.forEach(c => {
+      const left = west + c/n;
+      L.polyline([[basin.south,left],[basin.north,left]], { renderer, weight:0.5, color:'rgba(255,255,255,.5)', interactive:false }).addTo(basinGridLayer);
+    });
+  }
+  basinGridLayer.addTo(map);
+}
+function buildChannelLayer(){
+  if (channelLayer){ map.removeLayer(channelLayer); channelLayer = null; }
+  if (!basin || !$('#chkChannel').checked || !basin.channelLatLng?.length) return;
+  const grp = L.layerGroup();
+  if (basin.channelLatLng.length >= 2){
+    grp.addLayer(L.polyline(basin.channelLatLng, { pane:'channelPane', color:'#00394f', weight:6, opacity:0.85, interactive:false }));
+    grp.addLayer(L.polyline(basin.channelLatLng, { pane:'channelPane', color:'#00e5ff', weight:3, opacity:1, interactive:false }));
+  }
+  channelLayer = grp.addTo(map);
+}
+function buildMarkerLayer(){
+  if (markerLayer){ map.removeLayer(markerLayer); markerLayer = null; }
+  if (!basin || !$('#chkMarkers').checked) return;
+  const grp = L.layerGroup();
+  const outletM = L.circleMarker([basin.outLat, basin.outLon], {
+    radius:7, color:'#ffffff', weight:2.5, fillColor:'#e53935', fillOpacity:1
+  });
+  outletM.bindPopup(`<div dir="rtl"><b>نقطه خروجی حوضه</b><br>عرض: ${basin.outLat.toFixed(5)}<br>طول: ${basin.outLon.toFixed(5)}</div>`);
+  outletM.bindTooltip('خروجی حوضه', { direction:'top' });
+  const stM = L.circleMarker([basin.stationLat, basin.stationLon], {
+    radius:6, color:'#ffffff', weight:2.5, fillColor:'#1565c0', fillOpacity:1
+  });
+  stM.bindPopup(`<div dir="rtl"><b>ایستگاه نمونه‌برداری</b><br>عرض: ${basin.stationLat.toFixed(5)}<br>طول: ${basin.stationLon.toFixed(5)}</div>`);
+  stM.bindTooltip('ایستگاه', { direction:'top' });
+  grp.addLayer(outletM);
+  grp.addLayer(stM);
+  markerLayer = grp.addTo(map);
+}
+function renderBasinLayers(){
+  buildBasinLayer();
+  buildChannelLayer();
+  buildMarkerLayer();
+  buildGridLayer();
+}
+
+/* ---- Map controls events ---- */
+setBasemap($('#basemap').value);
+if ($('#chkHydro').checked) hydroLayer.addTo(map);
+$('#basemap').onchange = () => {
+  setBasemap($('#basemap').value);
+  if (graticuleVisible) drawGraticule();
+};
+$('#chkHydro').onchange = () => {
+  if ($('#chkHydro').checked) hydroLayer.addTo(map);
+  else map.removeLayer(hydroLayer);
+};
+$('#chkGraticule').onchange = () => setGraticuleVisible($('#chkGraticule').checked);
+$('#chkBasin').onchange = () => {
+  if (!basinLayerGroup) return;
+  if ($('#chkBasin').checked) basinLayerGroup.addTo(map);
+  else map.removeLayer(basinLayerGroup);
+};
+$('#chkChannel').onchange = () => buildChannelLayer();
+$('#chkMarkers').onchange = () => buildMarkerLayer();
+$('#chkGrid').onchange = () => buildGridLayer();
+$('#fillOpacity').oninput = () => {
+  const v = $('#fillOpacity').value;
+  $('#fillOpacityVal').textContent = v;
+  if (basinPolyLayer) basinPolyLayer.setStyle({ fillOpacity: +v });
+};
+map.on('mousemove', e => {
+  $('#coordReadout').textContent = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+});
+map.on('moveend zoomend resize', () => { if (graticuleVisible) drawGraticule(); });
+if ($('#chkGraticule').checked) setGraticuleVisible(true);
+
+/* ---- Basin extraction ---- */
 $('#basin').onclick = async () => {
   if (connecting && !ready){ log('صبر کنید تا اتصال کامل شود...'); await connecting; }
   if (!ready) return log('اتصال برقرار نیست. خط «اتصال» را بخوانید و دوباره «۱. ورود با گوگل» را بزنید.');
-  const lat = +$('#lat').value, lon = +$('#lon').value, n = 240;
-  const west = Math.floor((lon-0.5)*n)/n, east = west+1.8, north = Math.ceil((lat+0.6)*n)/n, south = north-1.2;
+  const lat = +$('#lat').value, lon = +$('#lon').value, snap = +$('#snap').value;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return log('مختصات ایستگاه نامعتبر است');
+  const n = 240;
+  const west = Math.floor((lon-0.5)*n)/n, east = west+1.8;
+  const north = Math.ceil((lat+0.6)*n)/n, south = north-1.2;
   $('#basin').disabled = true;
   try {
     log('دریافت جهت جریان... ممکن است تا دو دقیقه طول بکشد');
-    const img = ee.Image('WWF/HydroSHEDS/15DIR').select([0],['dir']).addBands(ee.Image('WWF/HydroSHEDS/15ACC').select([0],['acc']));
-    const request = evaluate(img.sampleRectangle({ defaultValue:0,   // region pulled in a quarter cell so no extra row or column is picked up
-      region: ee.Geometry.Rectangle([west+0.25/n, south+0.25/n, east-0.25/n, north-0.25/n], null, false) }));
+    const img = ee.Image('WWF/HydroSHEDS/15DIR').select([0],['dir'])
+      .addBands(ee.Image('WWF/HydroSHEDS/15ACC').select([0],['acc']));
+    const request = evaluate(img.sampleRectangle({
+      defaultValue:0,
+      region: ee.Geometry.Rectangle([west+0.25/n, south+0.25/n, east-0.25/n, north-0.25/n], null, false)
+    }));
     const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('پاسخی از Earth Engine نیامد؛ VPN را بررسی و دوباره تلاش کنید')), 120000));
     const p = (await Promise.race([request, timeout])).properties;
-    const t = trace(p.dir, p.acc, Math.floor((north-lat)*n), Math.floor((lon-west)*n), +$('#snap').value);
+    if (!p?.dir || !p?.acc) throw new Error('داده جریان دریافت نشد');
+    const row0 = Math.floor((north-lat)*n), col0 = Math.floor((lon-west)*n);
+    const t = trace(p.dir, p.acc, row0, col0, snap);
     const rows = {};
     t.inside.forEach(k => (rows[Math.floor(k/t.W)] ||= []).push(k % t.W));
     const rects = []; let area = 0;
-    for (const r in rows){                          // merge neighbouring cells of a row into one rectangle
+    for (const r in rows){
       const cols = rows[r].sort((a,b) => a-b), top = north - r/n, bottom = top - 1/n;
       area += cols.length * (111.32/n)**2 * Math.cos((top+bottom)/2*Math.PI/180);
       let a = cols[0];
-      cols.forEach((c, i) => { if (cols[i+1] !== c+1){ rects.push([west+a/n, bottom, west+(c+1)/n, top]); a = cols[i+1]; } });
+      cols.forEach((c,i) => { if (cols[i+1] !== c+1){ rects.push([west+a/n, bottom, west+(c+1)/n, top]); a = cols[i+1]; } });
     }
-    const outLat = north-(t.best[0]+0.5)/n, outLon = west+(t.best[1]+0.5)/n;
-    basin = { rects, area, key: [outLat, outLon, t.inside.size].join() };
-    shapes.clearLayers();
-    rects.forEach(([w,s,e,nn]) => L.rectangle([[s,w],[nn,e]], { stroke:false, fillOpacity:0.4 }).addTo(shapes));
-    L.marker([lat,lon]).addTo(shapes); L.circleMarker([outLat,outLon], { color:'red' }).addTo(shapes);
-    map.fitBounds(L.featureGroup(shapes.getLayers()).getBounds());
-    log(`مساحت حوضه: ${area.toFixed(0)} کیلومتر مربع\nنقطهٔ خروجی (قرمز): ${outLat.toFixed(4)}, ${outLon.toFixed(4)}` + (t.edge ? '\n⚠ حوضه از محدودهٔ دریافت‌شده بیرون زده است' : ''));
-  } catch(e){ log('خطا: ' + e.message); }
-  $('#basin').disabled = false;
+    const outLat = north - (t.best[0]+0.5)/n;
+    const outLon = west + (t.best[1]+0.5)/n;
+    const boundaryRings = buildBoundaryRings(t.inside, t.W, west, north, n);
+    const boundaryPolygons = groupRings(boundaryRings);
+    const channel = buildMainChannel(p.dir, p.acc, t.inside, t.W, t.best, west, north, n);
+    basin = {
+      rects, area,
+      key: [outLat.toFixed(5), outLon.toFixed(5), t.inside.size, area.toFixed(0)].join('|'),
+      cells: [...t.inside], W: t.W, H: t.H, n, west, east, north, south,
+      best: t.best, outLat, outLon, edge: t.edge,
+      stationLat: lat, stationLon: lon, snap,
+      boundaryRings, boundaryPolygons,
+      channelLatLng: channel.latlng, channelLonLat: channel.lonlat,
+      createdAt: new Date().toISOString()
+    };
+    gisCache = { key:'', canvas:null, meta:null };
+    renderBasinLayers();
+    const bounds = L.latLngBounds([[basin.outLat, basin.outLon],[basin.stationLat, basin.stationLon]]);
+    basin.boundaryPolygons.forEach(poly => poly.forEach(ring => ring.forEach(([lo,la]) => bounds.extend([la,lo]))));
+    if (bounds.isValid()) map.fitBounds(bounds, { padding:[24,24], maxZoom:15 });
+    log(`مساحت حوضه: ${area.toFixed(0)} کیلومتر مربع\nنقطهٔ خروجی (قرمز): ${outLat.toFixed(4)}, ${outLon.toFixed(4)}\nسلول‌های شبکه: ${t.inside.size}\nمرز برداری و آبراهه اصلی ساخته شد؛ خروجی‌های GIS در پایین آماده است.` + (t.edge ? '\n⚠ حوضه از محدودهٔ دریافت‌شده بیرون زده است' : ''));
+  } catch(e){
+    console.error(e);
+    log('خطا: ' + (e.message || e));
+  } finally {
+    $('#basin').disabled = false;
+  }
 };
 
-/* ---- Daily catchment-mean rainfall, one request per month ---- */
+/* ---- GIS Canvas Rendering ---- */
+const mercY = lat => (1 - Math.log(Math.tan(lat*Math.PI/180) + 1/Math.cos(lat*Math.PI/180))/Math.PI)/2;
+const invMercY = y => 180/Math.PI * Math.atan(Math.sinh(Math.PI*(1-2*y)));
+
+function drawRoundedRect(ctx, x, y, w, h, r){
+  r = Math.min(r, w/2, h/2);
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y);
+  ctx.closePath();
+}
+function setFont(ctx, size, bold=false, mono=false){
+  ctx.font = `${bold?'bold ':''}${size}px ${mono?'monospace':'Tahoma, "Noto Naskh Arabic", Arial, sans-serif'}`;
+}
+function textRight(ctx, text, x, y, size=16, color='#1b262c', bold=false){
+  ctx.save(); setFont(ctx, size, bold); ctx.fillStyle = color;
+  ctx.textAlign='right'; ctx.textBaseline='middle'; ctx.direction='rtl';
+  ctx.fillText(text, x, y); ctx.restore();
+}
+function textLeft(ctx, text, x, y, size=14, color='#1b262c', bold=false, mono=true){
+  ctx.save(); setFont(ctx, size, bold, mono); ctx.fillStyle = color;
+  ctx.textAlign='left'; ctx.textBaseline='middle'; ctx.direction='ltr';
+  ctx.fillText(text, x, y); ctx.restore();
+}
+function wrapText(ctx, text, maxWidth){
+  const words = text.split(/\s+/);
+  const lines = []; let line = '';
+  for (const w of words){
+    const test = line ? line + ' ' + w : w;
+    if (ctx.measureText(test).width <= maxWidth) line = test;
+    else { if (line) lines.push(line); line = w; }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+function niceDistance(m){
+  if (!isFinite(m) || m <= 0) return 1000;
+  const pow = Math.pow(10, Math.floor(Math.log10(m)));
+  const f = m / pow;
+  const nf = f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10;
+  return nf * pow;
+}
+function drawSyntheticBasemap(ctx, mx, my, mw, mh){
+  ctx.save();
+  ctx.beginPath(); ctx.rect(mx,my,mw,mh); ctx.clip();
+  const g = ctx.createLinearGradient(mx,my,mx+mw,my+mh);
+  g.addColorStop(0,'#eef2e9'); g.addColorStop(0.5,'#e4ece0'); g.addColorStop(1,'#f2efe6');
+  ctx.fillStyle = g; ctx.fillRect(mx,my,mw,mh);
+  ctx.strokeStyle = 'rgba(110,130,100,0.13)'; ctx.lineWidth = 1;
+  for (let k=0; k<18; k++){
+    ctx.beginPath();
+    const yBase = my + (k/17)*mh;
+    for (let x=mx; x<=mx+mw; x+=20){
+      const y = yBase + Math.sin((x-mx)/120 + k*0.9)*14 + Math.cos((x-mx)/300 + k)*9;
+      if (x === mx) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,0.045)'; ctx.lineWidth = 1;
+  for (let x=mx; x<=mx+mw; x+=40){ ctx.beginPath(); ctx.moveTo(x,my); ctx.lineTo(x,my+mh); ctx.stroke(); }
+  for (let y=my; y<=my+mh; y+=40){ ctx.beginPath(); ctx.moveTo(mx,y); ctx.lineTo(mx+mw,y); ctx.stroke(); }
+  ctx.restore();
+}
+function loadImage(url, timeout=4500){
+  return new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    let done = false;
+    const finish = val => { if (!done){ done = true; clearTimeout(tm); resolve(val); } };
+    const tm = setTimeout(() => finish(null), timeout);
+    img.onload = () => finish(img);
+    img.onerror = () => finish(null);
+    img.src = url;
+  });
+}
+async function loadTilesBatch(jobs, concurrency=6){
+  const results = new Array(jobs.length).fill(null);
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length){
+      const i = next++;
+      results[i] = await loadImage(jobs[i].url);
+    }
+  };
+  await Promise.all(Array.from({length: Math.min(concurrency, jobs.length || 1)}, worker));
+  return results;
+}
+function getBasinBBox(){
+  let minLat=Infinity, maxLat=-Infinity, minLon=Infinity, maxLon=-Infinity;
+  const add = (lon,lat) => {
+    minLon = Math.min(minLon, lon); maxLon = Math.max(maxLon, lon);
+    minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat);
+  };
+  basin.boundaryPolygons?.forEach(poly => poly.forEach(ring => ring.forEach(([lon,lat]) => add(lon,lat))));
+  add(basin.outLon, basin.outLat);
+  add(basin.stationLon, basin.stationLat);
+  basin.channelLonLat?.forEach(([lon,lat]) => add(lon,lat));
+  if (!isFinite(minLat)) return { minLat:basin.south, maxLat:basin.north, minLon:basin.west, maxLon:basin.east };
+  const dLat = Math.max(maxLat-minLat, 0.01), dLon = Math.max(maxLon-minLon, 0.01);
+  const padLat = dLat*0.18, padLon = dLon*0.18;
+  return {
+    minLat: Math.max(-85, minLat-padLat), maxLat: Math.min(85, maxLat+padLat),
+    minLon: minLon-padLon, maxLon: maxLon+padLon
+  };
+}
+function drawBasinOnCanvas(ctx, proj, opts){
+  const { fillOpacity, showGrid } = opts;
+  const polys = basin.boundaryPolygons;
+  if (!polys?.length) return;
+  const basinPath = new Path2D();
+  polys.forEach(poly => {
+    poly.forEach(ring => {
+      ring.forEach(([lon,lat], i) => {
+        const p = proj(lon,lat);
+        if (i===0) basinPath.moveTo(p.x, p.y); else basinPath.lineTo(p.x, p.y);
+      });
+      basinPath.closePath();
+    });
+  });
+  ctx.save();
+  ctx.fillStyle = `rgba(41, 182, 246, ${fillOpacity})`;
+  ctx.fill(basinPath, 'evenodd');
+  if (showGrid){
+    ctx.save();
+    ctx.clip(basinPath, 'evenodd');
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = 0.8;
+    const n = basin.n, west = basin.west, north = basin.north, W = basin.W;
+    for (const k of basin.cells){
+      const r = Math.floor(k/W), c = k % W;
+      const top = north - r/n, bottom = top - 1/n, left = west + c/n, right = left + 1/n;
+      const p1 = proj(left,top), p2 = proj(right,bottom);
+      ctx.strokeRect(p1.x, p1.y, p2.x-p1.x, p2.y-p1.y);
+    }
+    ctx.restore();
+  }
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(3,35,50,0.82)';
+  ctx.lineWidth = 7;
+  ctx.stroke(basinPath);
+  ctx.strokeStyle = '#00e5ff';
+  ctx.lineWidth = 3.5;
+  ctx.stroke(basinPath);
+  ctx.restore();
+}
+function drawChannelOnCanvas(ctx, proj){
+  if (!basin.channelLonLat?.length) return;
+  const pts = basin.channelLonLat.map(([lon,lat]) => proj(lon,lat));
+  ctx.save();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (pts.length >= 2){
+    ctx.beginPath();
+    pts.forEach((p,i) => i ? ctx.lineTo(p.x,p.y) : ctx.moveTo(p.x,p.y));
+    ctx.strokeStyle = 'rgba(0,35,55,0.85)'; ctx.lineWidth = 7; ctx.stroke();
+    ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 3.2; ctx.stroke();
+  }
+  const hp = pts[0];
+  ctx.beginPath(); ctx.arc(hp.x, hp.y, 4, 0, Math.PI*2);
+  ctx.fillStyle = '#00e5ff'; ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.restore();
+}
+function drawLabelPill(ctx, text, x, y, opts={}){
+  ctx.save();
+  setFont(ctx, opts.fontSize || 16, true);
+  const padX = 8, padY = 4;
+  const w = ctx.measureText(text).width + padX*2;
+  const h = (opts.fontSize || 16) + padY*2 + 2;
+  let bx = x;
+  if (opts.align === 'right') bx = x - w;
+  else if (opts.align === 'center') bx = x - w/2;
+  const by = y - h/2;
+  ctx.fillStyle = opts.bg || 'rgba(255,255,255,0.93)';
+  ctx.strokeStyle = opts.border || 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 1;
+  drawRoundedRect(ctx, bx, by, w, h, 5);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = opts.color || '#111';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'rtl';
+  ctx.fillText(text, bx + w/2, by + h/2 + 1);
+  ctx.restore();
+}
+function drawMarkersOnCanvas(ctx, proj, mx, my, mw, mh){
+  const op = proj(basin.outLon, basin.outLat);
+  ctx.save();
+  ctx.translate(op.x, op.y); ctx.rotate(Math.PI/4);
+  ctx.fillStyle = '#e53935'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+  ctx.fillRect(-8,-8,16,16); ctx.strokeRect(-8,-8,16,16);
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1;
+  ctx.strokeRect(-8,-8,16,16);
+  ctx.restore();
+
+  const sp = proj(basin.stationLon, basin.stationLat);
+  ctx.save();
+  ctx.beginPath(); ctx.arc(sp.x, sp.y, 8, 0, Math.PI*2);
+  ctx.fillStyle = '#1565c0'; ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.strokeStyle = '#0d47a1'; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(sp.x-4, sp.y); ctx.lineTo(sp.x+4, sp.y);
+  ctx.moveTo(sp.x, sp.y-4); ctx.lineTo(sp.x, sp.y+4);
+  ctx.stroke();
+  ctx.restore();
+
+  const placeLabel = (pt, text, dy) => {
+    const off = 18;
+    ctx.save(); setFont(ctx, 16, true);
+    const w = ctx.measureText(text).width + 16;
+    ctx.restore();
+    let lx = pt.x + off, align = 'left';
+    if (lx + w > mx + mw - 8){ align = 'right'; lx = pt.x - off; }
+    if (align === 'right' && lx - w < mx + 8){ align = 'left'; lx = pt.x + off; }
+    const ly = Math.max(my + 24, Math.min(my + mh - 24, pt.y + dy));
+    drawLabelPill(ctx, text, lx, ly, { align, fontSize:16 });
+  };
+  placeLabel(op, `خروجی حوضه (${basin.outLat.toFixed(4)}, ${basin.outLon.toFixed(4)})`, -24);
+  placeLabel(sp, `ایستگاه (${basin.stationLat.toFixed(4)}, ${basin.stationLon.toFixed(4)})`, 24);
+}
+function drawScaleBar(ctx, x, y, mPerPx){
+  const targetPx = 190;
+  const raw = targetPx * mPerPx;
+  const dist = niceDistance(raw);
+  const barPx = Math.max(60, Math.min(360, dist / mPerPx));
+  const h = 10;
+  const label = dist >= 1000
+    ? (dist/1000).toLocaleString('en-US', { maximumFractionDigits:2 }) + ' km'
+    : Math.round(dist) + ' m';
+  const boxW = Math.max(barPx + 46, 205), boxH = 44;
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 1;
+  drawRoundedRect(ctx, x-10, y-28, boxW, boxH, 5);
+  ctx.fill(); ctx.stroke();
+  const seg = barPx/2;
+  ctx.fillStyle = '#111'; ctx.fillRect(x, y, seg, h);
+  ctx.fillStyle = '#fff'; ctx.fillRect(x+seg, y, seg, h);
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, barPx, h);
+  ctx.fillStyle = '#111'; ctx.font = '13px monospace';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.direction = 'ltr';
+  ctx.fillText('0', x, y-3);
+  ctx.fillText(label, x+barPx, y-3);
+  ctx.restore();
+}
+function drawNorthArrow(ctx, x, y){
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 1;
+  drawRoundedRect(ctx, x, y, 48, 68, 6);
+  ctx.fill(); ctx.stroke();
+  const cx = x + 24, top = y + 10, bottom = y + 48;
+  ctx.beginPath();
+  ctx.moveTo(cx, top); ctx.lineTo(cx+13, bottom); ctx.lineTo(cx, bottom-9); ctx.lineTo(cx-13, bottom);
+  ctx.closePath();
+  ctx.fillStyle = '#d32f2f'; ctx.fill();
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#111'; ctx.font = 'bold 15px monospace';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'ltr';
+  ctx.fillText('N', cx, y + 58);
+  ctx.restore();
+}
+function drawInfoPanel(ctx, opts){
+  const { px, py, pw, ph, baseKey, bconf, fillOp, scaleDenom, canvasW, canvasH, tileInfo } = opts;
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.94)';
+  ctx.strokeStyle = '#263238';
+  ctx.lineWidth = 1.5;
+  drawRoundedRect(ctx, px, py, pw, ph, 8);
+  ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle = '#0b4f5c';
+  drawRoundedRect(ctx, px, py, pw, 44, 8);
+  ctx.fill();
+  ctx.fillRect(px, py+36, pw, 8);
+  textRight(ctx, 'راهنما و مشخصات حوضه', px+pw-14, py+22, 19, '#ffffff', true);
+
+  let y = py + 74;
+  textRight(ctx, 'راهنمای عوارض', px+pw-16, y, 17, '#0b4f5c', true);
+  const swX = px + pw - 54, swW = 36, swH = 20;
+  const labelX = px + pw - 66;
+  y = py + 108;
+  const step = 36;
+
+  ctx.save();
+  ctx.fillStyle = `rgba(41,182,246,${fillOp})`;
+  ctx.strokeStyle = '#00d8ff'; ctx.lineWidth = 2.2;
+  ctx.fillRect(swX, y-swH/2, swW, swH);
+  ctx.strokeRect(swX, y-swH/2, swW, swH);
+  ctx.restore();
+  textRight(ctx, 'حوضه آبریز بالادست', labelX, y, 15.5, '#1b262c', true);
+  y += step;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#00394f'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(swX,y); ctx.lineTo(swX+swW,y); ctx.stroke();
+  ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(swX,y); ctx.lineTo(swX+swW,y); ctx.stroke();
+  ctx.restore();
+  textRight(ctx, 'آبراهه اصلی (مسیر جریان)', labelX, y, 15.5);
+  y += step;
+
+  ctx.save();
+  ctx.translate(swX+swW/2, y); ctx.rotate(Math.PI/4);
+  ctx.fillStyle = '#e53935'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+  ctx.fillRect(-7,-7,14,14); ctx.strokeRect(-7,-7,14,14);
+  ctx.restore();
+  textRight(ctx, 'نقطه خروجی حوضه', labelX, y, 15.5);
+  y += step;
+
+  ctx.save();
+  ctx.beginPath(); ctx.arc(swX+swW/2, y, 8, 0, Math.PI*2);
+  ctx.fillStyle = '#1565c0'; ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.strokeStyle = '#0d47a1'; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(swX+swW/2-4,y); ctx.lineTo(swX+swW/2+4,y);
+  ctx.moveTo(swX+swW/2,y-4); ctx.lineTo(swX+swW/2,y+4);
+  ctx.stroke();
+  ctx.restore();
+  textRight(ctx, 'ایستگاه نمونه‌برداری', labelX, y, 15.5);
+  y += step;
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(20,50,65,0.55)'; ctx.lineWidth = 1;
+  ctx.strokeRect(swX, y-swH/2, swW, swH);
+  for (let i=1; i<4; i++){
+    ctx.beginPath(); ctx.moveTo(swX + swW*i/4, y-swH/2); ctx.lineTo(swX + swW*i/4, y+swH/2); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.moveTo(swX, y); ctx.lineTo(swX+swW, y); ctx.stroke();
+  ctx.restore();
+  textRight(ctx, 'شبکه سلولی (≈ ۴۵۰ m)', labelX, y, 15.5);
+  y += step + 8;
+
+  const divider = () => {
+    ctx.strokeStyle = '#d5d0c5'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px+14, y); ctx.lineTo(px+pw-14, y); ctx.stroke();
+    y += 26;
+  };
+  const sectionTitle = t => {
+    textRight(ctx, t, px+pw-16, y, 17, '#0b4f5c', true);
+    y += 28;
+  };
+  divider();
+  sectionTitle('مشخصات حوضه');
+  [
+    `مساحت: ${basin.area.toFixed(1)} کیلومتر مربع`,
+    `تعداد سلول‌ها: ${basin.cells.length.toLocaleString('en-US')}`,
+    `خروجی: ${basin.outLat.toFixed(5)}°N, ${basin.outLon.toFixed(5)}°E`,
+    `ایستگاه: ${basin.stationLat.toFixed(5)}°N, ${basin.stationLon.toFixed(5)}°E`,
+    `شعاع snap: ${basin.snap} سلول`,
+    `محدوده: ${basin.edge ? '⚠ خروج از محدوده دریافت' : 'داخل محدوده دریافت'}`,
+    `جریان: WWF/HydroSHEDS/15DIR`
+  ].forEach(t => { textRight(ctx, t, px+pw-16, y, 15.2, '#1f2d34'); y += 28; });
+  y += 6; divider();
+  sectionTitle('مقیاس و مرجع مکانی');
+  [
+    `مقیاس تقریبی: 1 : ${Math.round(scaleDenom).toLocaleString('en-US')}`,
+    `سیستم مختصات: WGS84 / EPSG:4326`,
+    `نمایش: Web Mercator (EPSG:3857)`,
+    `نقشه پایه: ${bconf.name || baseKey}`,
+    `پس‌زمینه: ${tileInfo?.used ? 'تصاویر پایه' : 'برداری/آفلاین'}`,
+    `تاریخ تولید: ${new Date().toISOString().slice(0,10)}`,
+    `ابعاد تصویر: ${canvasW}×${canvasH} px`
+  ].forEach(t => { textRight(ctx, t, px+pw-16, y, 15.2, '#1f2d34'); y += 27; });
+  y += 4; divider();
+  sectionTitle('روش کار و توضیحات');
+  ctx.save();
+  setFont(ctx, 14.3);
+  ctx.fillStyle = '#37474f';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.direction = 'rtl';
+  const para = 'حوضه آبریز با ردیابی جهت جریان D8 از مجموعه WWF/HydroSHEDS (۱۵ ثانیه قوسی ≈ ۴۵۰ متر) در بالادست نقطه خروجی انتخاب‌شده استخراج شده است. مساحت از مجموع سلول‌های شبکه با تصحیح عرض جغرافیایی محاسبه شده و مرز حوضه از ادغام لبه‌های خارجی سلول‌ها به‌صورت چندضلعی برداری ساخته شده است. خط آبراهه اصلی با پیمایش معکوس شبکه زهکشی از خروجی به سمت سرشاخه دارای بیشترین تجمع جریان ترسیم شده است.';
+  const lines = wrapText(ctx, para, pw - 34);
+  lines.forEach((ln,i) => ctx.fillText(ln, px+pw-16, y + i*22));
+  ctx.restore();
+  ctx.restore();
+}
+
+async function renderGisCanvas(){
+  if (!basin) throw new Error('ابتدا حوضه را استخراج کنید');
+  const W = 1800, H = 1340;
+  const mx = 85, my = 170, mw = 1240, mh = 1030;
+  const px = 1365, py = 170, pw = 375, ph = 1030;
+  const baseKey = $('#basemap').value || 'street';
+  const bconf = BASEMAPS[baseKey] || BASEMAPS.street;
+  const darkBase = ['dark','satellite','hybrid'].includes(baseKey);
+  const fillOp = +$('#fillOpacity').value;
+  const showGrid = $('#chkExportGrid').checked;
+  const showHydro = $('#chkHydro').checked;
+  const showGraticule = $('#chkGraticule').checked;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#f5f3ec'; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle = '#d9d4c7'; ctx.lineWidth = 2; ctx.strokeRect(20,20,W-40,H-40);
+
+  const bbox = getBasinBBox();
+  const xMin = (bbox.minLon+180)/360, xMax = (bbox.maxLon+180)/360;
+  const yMin = mercY(bbox.maxLat), yMax = mercY(bbox.minLat);
+  const dx = xMax - xMin, dy = yMax - yMin;
+  const scale = Math.min(mw/Math.max(dx,1e-9), mh/Math.max(dy,1e-9));
+  const cx = (xMin+xMax)/2, cy = (yMin+yMax)/2;
+  const x0 = cx - (mw/scale)/2, x1 = cx + (mw/scale)/2;
+  const y0 = cy - (mh/scale)/2, y1 = cy + (mh/scale)/2;
+  const proj = (lon,lat) => ({
+    x: mx + (((lon+180)/360) - x0)*scale,
+    y: my + (mercY(lat) - y0)*scale
+  });
+
+  drawSyntheticBasemap(ctx, mx, my, mw, mh);
+
+  let tileInfo = { loaded:0, expected:0, used:false };
+  try {
+    const maxNative = bconf.maxNativeZoom || 19;
+    let z = Math.round(Math.log2(scale / 300));
+    z = Math.max(2, Math.min(maxNative, z));
+    const nT = Math.pow(2, z);
+    const txMin = Math.floor(x0 * nT), txMax = Math.floor(x1 * nT);
+    const tyMin = Math.max(0, Math.floor(y0 * nT));
+    const tyMax = Math.min(nT-1, Math.floor(y1 * nT));
+
+    const loadAndDraw = async (template, alpha, thresholdRatio) => {
+      if (!template) return { loaded:0, expected:0, used:false };
+      const jobs = [];
+      for (let ty=tyMin; ty<=tyMax; ty++){
+        for (let tx=txMin; tx<=txMax; tx++){
+          if (jobs.length >= 120) break;
+          const xx = ((tx % nT) + nT) % nT;
+          const sub = ['a','b','c'][Math.abs(tx+ty) % 3];
+          const url = template
+            .replace('{s}', sub)
+            .replace('{z}', z)
+            .replace('{x}', xx)
+            .replace('{y}', ty);
+          jobs.push({
+            url,
+            dx: mx + (tx/nT - x0)*scale,
+            dy: my + (ty/nT - y0)*scale,
+            size: scale/nT + 0.6
+          });
+        }
+      }
+      const imgs = await loadTilesBatch(jobs, 6);
+      const loaded = imgs.filter(Boolean).length;
+      if (loaded > 0 && loaded >= Math.max(1, jobs.length * thresholdRatio)){
+        ctx.save();
+        ctx.beginPath(); ctx.rect(mx,my,mw,mh); ctx.clip();
+        ctx.globalAlpha = alpha;
+        imgs.forEach((img,i) => {
+          if (!img) return;
+          const j = jobs[i];
+          ctx.drawImage(img, j.dx, j.dy, j.size, j.size);
+        });
+        ctx.restore();
+        return { loaded, expected: jobs.length, used:true };
+      }
+      return { loaded, expected: jobs.length, used:false };
+    };
+
+    const baseRes = await loadAndDraw(bconf.url, 1, 0.55);
+    tileInfo = baseRes;
+    if (baseRes.used && bconf.overlayUrl){
+      await loadAndDraw(bconf.overlayUrl, bconf.overlayOpacity ?? 0.85, 0.35);
+    }
+    if (baseRes.used && showHydro){
+      await loadAndDraw(
+        'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Hydro_Reference_Overlay/MapServer/tile/{z}/{y}/{x}',
+        0.9, 0.3
+      );
+    }
+  } catch(e){ console.warn('tile load', e); }
+
+  const lonMin = x0*360 - 180, lonMax = x1*360 - 180;
+  const latTop = Math.max(-85, Math.min(85, invMercY(y0)));
+  const latBottom = Math.max(-85, Math.min(85, invMercY(y1)));
+  let graticuleTicks = null;
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(mx,my,mw,mh); ctx.clip();
+  if (showGraticule){
+    const span = Math.max(lonMax-lonMin, latTop-latBottom);
+    const step = niceStep(span);
+    ctx.save();
+    ctx.strokeStyle = darkBase ? 'rgba(255,255,255,0.38)' : 'rgba(20,45,55,0.28)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6,5]);
+    const lonLines = [], latLines = [];
+    for (let lon=Math.ceil(lonMin/step)*step; lon<=lonMax+1e-9; lon+=step){
+      const x = proj(lon,0).x;
+      ctx.beginPath(); ctx.moveTo(x, my); ctx.lineTo(x, my+mh); ctx.stroke();
+      lonLines.push({ val:lon, x });
+    }
+    for (let lat=Math.ceil(latBottom/step)*step; lat<=latTop+1e-9; lat+=step){
+      const y = proj(0,lat).y;
+      ctx.beginPath(); ctx.moveTo(mx, y); ctx.lineTo(mx+mw, y); ctx.stroke();
+      latLines.push({ val:lat, y });
+    }
+    ctx.restore();
+    graticuleTicks = { lonLines, latLines };
+  }
+  drawBasinOnCanvas(ctx, proj, { fillOpacity: fillOp, showGrid });
+  drawChannelOnCanvas(ctx, proj);
+  drawMarkersOnCanvas(ctx, proj, mx, my, mw, mh);
+  ctx.restore();
+
+  ctx.strokeStyle = '#1c282e'; ctx.lineWidth = 4; ctx.strokeRect(mx,my,mw,mh);
+  ctx.lineWidth = 1.5; ctx.strokeRect(mx+6,my+6,mw-12,mh-12);
+  if (graticuleTicks){
+    ctx.save();
+    ctx.strokeStyle = '#1c282e'; ctx.lineWidth = 1.5;
+    ctx.fillStyle = '#263238';
+    ctx.font = '14px monospace';
+    graticuleTicks.lonLines.forEach(({val,x}) => {
+      if (x < mx-0.5 || x > mx+mw+0.5) return;
+      ctx.beginPath(); ctx.moveTo(x,my); ctx.lineTo(x,my-8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x,my+mh); ctx.lineTo(x,my+mh+8); ctx.stroke();
+      ctx.textAlign='center'; ctx.textBaseline='top'; ctx.direction='ltr';
+      ctx.fillText(`${val.toFixed(2)}°E`, x, my+mh+12);
+    });
+    graticuleTicks.latLines.forEach(({val,y}) => {
+      if (y < my-0.5 || y > my+mh+0.5) return;
+      ctx.beginPath(); ctx.moveTo(mx,y); ctx.lineTo(mx-8,y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(mx+mw,y); ctx.lineTo(mx+mw+8,y); ctx.stroke();
+      ctx.textAlign='right'; ctx.textBaseline='middle'; ctx.direction='ltr';
+      ctx.fillText(`${val.toFixed(2)}°N`, mx-12, y);
+    });
+    ctx.restore();
+  }
+
+  const lat0 = (bbox.minLat + bbox.maxLat)/2;
+  const mPerPx = MERC_R * Math.cos(lat0*Math.PI/180) * (x1-x0) / mw;
+  const scaleDenom = mPerPx * 3779.527;
+  drawScaleBar(ctx, mx + 28, my + mh - 34, mPerPx);
+  drawNorthArrow(ctx, mx + mw - 64, my + 22);
+
+  ctx.save();
+  textRight(ctx, 'نقشه حوضه آبریز بالادست و موقعیت ایستگاه', W-60, 72, 36, '#14232b', true);
+  textRight(ctx,
+    `ایستگاه: ${basin.stationLat.toFixed(4)}°N, ${basin.stationLon.toFixed(4)}°E   |   خروجی: ${basin.outLat.toFixed(4)}°N, ${basin.outLon.toFixed(4)}°E   |   مساحت: ${basin.area.toFixed(0)} km²`,
+    W-60, 122, 19, '#4b5c65'
+  );
+  textLeft(ctx, 'GIS MAP EXPORT', 85, 72, 20, '#0b6e7f', true, true);
+  textLeft(ctx, `EPSG:4326 / WebMercator  •  ${new Date().toISOString().slice(0,10)}`, 85, 104, 14, '#5c6b73', false, true);
+  ctx.restore();
+
+  drawInfoPanel(ctx, {
+    px, py, pw, ph, baseKey, bconf, fillOp, scaleDenom,
+    canvasW: W, canvasH: H, tileInfo
+  });
+
+  ctx.strokeStyle = '#cfc9bc'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(85, 1260); ctx.lineTo(W-60, 1260); ctx.stroke();
+  textRight(ctx, `منبع داده جریان: WWF/HydroSHEDS 15 arc-sec  |  تصاویر پایه: ${bconf.attr || ''}  |  بارش: NASA IMERG / CHIRPS`, W-60, 1288, 15, '#5b666b');
+  textLeft(ctx, `Canvas ${W}×${H}px  •  Map frame: [${mx},${my},${mw},${mh}]`, 85, 1288, 14, '#5b666b', false, true);
+
+  const pxSize = (x1-x0) * MERC_R / mw;
+  const X_left = (x0 - 0.5) * MERC_R;
+  const Y_top = (0.5 - y0) * MERC_R;
+  const C = X_left - (mx - 0.5) * pxSize;
+  const F = Y_top + (my - 0.5) * pxSize;
+  const worldFile = [pxSize, 0, 0, -pxSize, C, F].map(v => v.toFixed(8)).join('\n');
+  const readme = [
+    'GIS Map Export - Upstream Catchment',
+    `Canvas size: ${W} x ${H} px`,
+    `Map frame (pixels): x=${mx}, y=${my}, width=${mw}, height=${mh}`,
+    'CRS: EPSG:3857 (Web Mercator)',
+    'World file: basin_gis_map.pgw (applies to full canvas including layout margins)',
+    `Basin area: ${basin.area.toFixed(1)} km^2`,
+    `Outlet: ${basin.outLat.toFixed(6)}, ${basin.outLon.toFixed(6)}`,
+    `Station: ${basin.stationLat.toFixed(6)}, ${basin.stationLon.toFixed(6)}`,
+    `Generated: ${new Date().toISOString()}`
+  ].join('\n');
+
+  return { canvas, meta: { worldFile, readme, W, H, mx, my, mw, mh } };
+}
+
+let gisCache = { key:'', canvas:null, meta:null };
+function gisStateKey(){
+  return [
+    basin?.key, $('#basemap').value, $('#fillOpacity').value,
+    $('#chkGraticule').checked, $('#chkExportGrid').checked, $('#chkHydro').checked
+  ].join('|');
+}
+async function getGisCanvas(force=false){
+  if (!basin) throw new Error('ابتدا حوضه را استخراج کنید');
+  const key = gisStateKey();
+  if (!force && gisCache.key === key && gisCache.canvas) return gisCache;
+  const res = await renderGisCanvas();
+  gisCache = { key, ...res };
+  return gisCache;
+}
+function canvasToBlob(canvas, type='image/png'){
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(b => b ? resolve(b) : reject(new Error('ساخت تصویر ناموفق بود')), type);
+  });
+}
+
+/* ---- GIS Exports ---- */
+function buildGeoJSON(){
+  const geom = basinGeometry(true);
+  const features = [{
+    type:'Feature',
+    properties: {
+      name:'upstream_catchment', role:'catchment',
+      area_km2: +basin.area.toFixed(2),
+      cells: basin.cells.length,
+      cell_size_arcsec: 15,
+      outlet_lat: +basin.outLat.toFixed(6), outlet_lon: +basin.outLon.toFixed(6),
+      station_lat: +basin.stationLat.toFixed(6), station_lon: +basin.stationLon.toFixed(6),
+      source:'WWF/HydroSHEDS/15DIR', created_at: basin.createdAt
+    },
+    geometry: geom
+  },{
+    type:'Feature',
+    properties:{ role:'outlet', name:'catchment_outlet' },
+    geometry:{ type:'Point', coordinates:[+basin.outLon.toFixed(6), +basin.outLat.toFixed(6)] }
+  },{
+    type:'Feature',
+    properties:{ role:'station', name:'sampling_station' },
+    geometry:{ type:'Point', coordinates:[+basin.stationLon.toFixed(6), +basin.stationLat.toFixed(6)] }
+  }];
+  if (basin.channelLonLat?.length >= 2){
+    features.push({
+      type:'Feature',
+      properties:{ role:'main_channel', name:'main_drainage_line' },
+      geometry:{
+        type:'LineString',
+        coordinates: basin.channelLonLat.map(([lon,lat]) => [+lon.toFixed(6), +lat.toFixed(6)])
+      }
+    });
+  }
+  return { type:'FeatureCollection', name:'upstream_catchment', features };
+}
+function xmlEsc(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function kmlColor(hex, alpha='ff'){
+  const h = hex.replace('#','');
+  return (alpha + h.slice(4,6) + h.slice(2,4) + h.slice(0,2)).toLowerCase();
+}
+function buildKML(){
+  const geom = basinGeometry(true);
+  const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates;
+  const ringKml = ring => ring.map(([lon,lat]) => `${lon},${lat},0`).join(' ');
+  const polyXml = polys.length === 1
+    ? `<Polygon><outerBoundaryIs><LinearRing><coordinates>${ringKml(polys[0][0])}</coordinates></LinearRing></outerBoundaryIs>${polys[0].slice(1).map(h => `<innerBoundaryIs><LinearRing><coordinates>${ringKml(h)}</coordinates></LinearRing></innerBoundaryIs>`).join('')}</Polygon>`
+    : `<MultiGeometry>${polys.map(p => `<Polygon><outerBoundaryIs><LinearRing><coordinates>${ringKml(p[0])}</coordinates></LinearRing></outerBoundaryIs>${p.slice(1).map(h => `<innerBoundaryIs><LinearRing><coordinates>${ringKml(h)}</coordinates></LinearRing></innerBoundaryIs>`).join('')}</Polygon>`).join('')}</MultiGeometry>`;
+  const channelXml = basin.channelLonLat?.length >= 2
+    ? `<Placemark><name>main_channel</name><styleUrl>#channelStyle</styleUrl><LineString><coordinates>${basin.channelLonLat.map(([lon,lat]) => `${lon.toFixed(6)},${lat.toFixed(6)},0`).join(' ')}</coordinates></LineString></Placemark>`
+    : '';
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+<Document>
+  <name>Upstream Catchment</name>
+  <Style id="basinStyle">
+    <LineStyle><color>${kmlColor('#00e5ff','ff')}</color><width>2.5</width></LineStyle>
+    <PolyStyle><color>${kmlColor('#29b6f6','66')}</color><fill>1</fill><outline>1</outline></PolyStyle>
+  </Style>
+  <Style id="channelStyle">
+    <LineStyle><color>${kmlColor('#00e5ff','ff')}</color><width>3</width></LineStyle>
+  </Style>
+  <Style id="outletStyle">
+    <IconStyle><color>${kmlColor('#e53935','ff')}</color><scale>1.1</scale></IconStyle>
+  </Style>
+  <Style id="stationStyle">
+    <IconStyle><color>${kmlColor('#1565c0','ff')}</color><scale>1.0</scale></IconStyle>
+  </Style>
+  <Placemark>
+    <name>upstream_catchment</name>
+    <description>${xmlEsc(`Area: ${basin.area.toFixed(1)} km2; cells: ${basin.cells.length}; source: HydroSHEDS 15DIR`)}</description>
+    <styleUrl>#basinStyle</styleUrl>
+    ${polyXml}
+  </Placemark>
+  ${channelXml}
+  <Placemark>
+    <name>catchment_outlet</name>
+    <styleUrl>#outletStyle</styleUrl>
+    <Point><coordinates>${basin.outLon.toFixed(6)},${basin.outLat.toFixed(6)},0</coordinates></Point>
+  </Placemark>
+  <Placemark>
+    <name>sampling_station</name>
+    <styleUrl>#stationStyle</styleUrl>
+    <Point><coordinates>${basin.stationLon.toFixed(6)},${basin.stationLat.toFixed(6)},0</coordinates></Point>
+  </Placemark>
+</Document>
+</kml>`;
+}
+function download(data, name, mime='application/octet-stream'){
+  const blob = data instanceof Blob ? data : new Blob([data], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
+}
+async function ensureBasin(){
+  if (!basin){ log('ابتدا «۲. استخراج حوضه» را انجام دهید'); return false; }
+  return true;
+}
+
+$('#btnPreviewGis').onclick = async () => {
+  if (!await ensureBasin()) return;
+  $('#btnPreviewGis').disabled = true;
+  try {
+    log('در حال ساخت نقشه GIS... (بارگذاری تصاویر پایه ممکن است چند ثانیه طول بکشد)');
+    const { canvas } = await getGisCanvas(false);
+    $('#gisPreview').src = canvas.toDataURL('image/png');
+    $('#gisPreviewWrap').style.display = 'block';
+    $('#gisPreviewWrap').scrollIntoView({ behavior:'smooth', block:'nearest' });
+    log('پیش‌نمایش نقشه GIS آماده شد.');
+  } catch(e){ log('خطا در ساخت نقشه: ' + e.message); }
+  finally { $('#btnPreviewGis').disabled = false; }
+};
+$('#btnExportPng').onclick = async () => {
+  if (!await ensureBasin()) return;
+  $('#btnExportPng').disabled = true;
+  try {
+    log('در حال ساخت تصویر نقشه GIS...');
+    const { canvas } = await getGisCanvas(false);
+    const blob = await canvasToBlob(canvas, 'image/png');
+    download(blob, 'basin_gis_map.png', 'image/png');
+    log('تصویر نقشه GIS دانلود شد (basin_gis_map.png).');
+  } catch(e){ log('خطا در خروجی PNG: ' + e.message); }
+  finally { $('#btnExportPng').disabled = false; }
+};
+$('#btnExportPngGeo').onclick = async () => {
+  if (!await ensureBasin()) return;
+  $('#btnExportPngGeo').disabled = true;
+  try {
+    if (typeof JSZip === 'undefined') throw new Error('کتابخانه JSZip بارگذاری نشد');
+    log('در حال ساخت PNG و World File...');
+    const { canvas, meta } = await getGisCanvas(false);
+    const blob = await canvasToBlob(canvas, 'image/png');
+    const zip = new JSZip();
+    zip.file('basin_gis_map.png', blob);
+    zip.file('basin_gis_map.pgw', meta.worldFile);
+    zip.file('README_EPSG3857.txt', meta.readme);
+    const zblob = await zip.generateAsync({ type:'blob' });
+    download(zblob, 'basin_gis_map_epsg3857.zip', 'application/zip');
+    log('بسته PNG + World File (EPSG:3857) دانلود شد.');
+  } catch(e){ log('خطا در خروجی PNG+WorldFile: ' + e.message); }
+  finally { $('#btnExportPngGeo').disabled = false; }
+};
+$('#btnExportGeoJSON').onclick = async () => {
+  if (!await ensureBasin()) return;
+  try {
+    const gj = buildGeoJSON();
+    download(JSON.stringify(gj, null, 2), 'upstream_catchment.geojson', 'application/geo+json');
+    log('خروجی GeoJSON دانلود شد.');
+  } catch(e){ log('خطا در GeoJSON: ' + e.message); }
+};
+$('#btnExportKML').onclick = async () => {
+  if (!await ensureBasin()) return;
+  try {
+    const kml = buildKML();
+    download(kml, 'upstream_catchment.kml', 'application/vnd.google-earth.kml+xml');
+    log('خروجی KML دانلود شد.');
+  } catch(e){ log('خطا در KML: ' + e.message); }
+};
+$('#btnExportSHP').onclick = async () => {
+  if (!await ensureBasin()) return;
+  if (typeof shpwrite === 'undefined'){
+    log('کتابخانه shp-write بارگذاری نشد؛ خروجی GeoJSON را دانلود می‌کنم.');
+    $('#btnExportGeoJSON').click();
+    return;
+  }
+  $('#btnExportSHP').disabled = true;
+  try {
+    const gj = buildGeoJSON();
+    const out = shpwrite.zip(gj, { outputType:'blob' });
+    const resolved = await Promise.resolve(out);
+    const blob = resolved instanceof Blob ? resolved : new Blob([resolved], { type:'application/zip' });
+    download(blob, 'basin_shapefile.zip', 'application/zip');
+    log('Shapefile (ZIP) دانلود شد (polygons/points/lines در صورت وجود).');
+  } catch(e){
+    log('خطا در Shapefile: ' + e.message + ' — خروجی GeoJSON را امتحان کنید.');
+  } finally { $('#btnExportSHP').disabled = false; }
+};
+
+/* ---- Daily catchment-mean rainfall ---- */
 async function monthSeries(src, month){
-  const cacheKey = `rain|${src.name}|${basin.key}|${month}`, saved = localStorage.getItem(cacheKey);
-  if (saved) return JSON.parse(saved);
+  const cacheKey = `rain|${src.name}|${basin.key}|${month}`;
+  try {
+    const saved = localStorage.getItem(cacheKey);
+    if (saved) return JSON.parse(saved);
+  } catch(_){}
   const geom = ee.Geometry.MultiPolygon(basin.rects.map(([w,s,e,n]) => [[[w,s],[e,s],[e,n],[w,n]]]), null, false);
   const first = ee.Date(month + '-01'), col = ee.ImageCollection(src.id).select(src.band);
   const days = first.advance(1,'month').difference(first,'day');
@@ -161,12 +1440,11 @@ async function monthSeries(src, month){
   try { localStorage.setItem(cacheKey, JSON.stringify(values)); } catch(_){}
   return values;
 }
-// window 0 = days 1-30 before sampling, 1 = days 31-60, 2 = days 61-90
 function windowSum(daily, date, lag){
   let sum = 0;
   for (let i = lag*30+1; i <= lag*30+30; i++){
     const v = daily[iso(date - i*DAY)];
-    if (v == null || v < 0) return null;            // never report a partial total
+    if (v == null || v < 0) return null;
     sum += v;
   }
   return Math.round(sum*10)/10;
@@ -186,71 +1464,123 @@ function readSheet(ws, fmt){
     if (v.some(x => x == null || x === '')) continue;
     let date;
     if (fmt === 'own'){
-      let [y,m,d] = v.map(Number); if (y < 100) y += y > 50 ? 1300 : 1400; else if (y < 1000) y += 1000;   // 402 means 1402
+      let [y,m,d] = v.map(Number);
+      if (y < 100) y += y > 50 ? 1300 : 1400;
+      else if (y < 1000) y += 1000;
       if (y < 1300 || y > 1500 || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) throw new Error('تاریخ نامعتبر در ردیف ' + r);
       date = jalali(y,m,d);
-    } else date = Date.parse(v[0] instanceof Date ? v[0].toISOString().slice(0,10) : v[0]);
+    } else {
+      date = Date.parse(v[0] instanceof Date ? v[0].toISOString().slice(0,10) : v[0]);
+    }
     if (!Number.isFinite(date)) throw new Error('تاریخ نامعتبر در ردیف ' + r);
     samples.push({ r, date });
   }
-  const old = Object.entries(col).filter(([h]) => /^pr(-\d+)?$/.test(h)).map(e => e[1]);
-  const headers = Object.values(col);
-  return { samples, startCol: old.length ? Math.min(...old) : Math.max(...headers)+1 };
-}
-function download(buffer, name){
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([buffer])); a.download = name; a.click();
+  const oldPr = Object.entries(col).filter(([h]) => /^pr(-\d+)?$/.test(h)).map(e => e[1]);
+  const maxHeader = Math.max(0, ...Object.values(col));
+  const startCol = oldPr.length ? Math.min(...oldPr) : maxHeader + 1;
+  return { samples, startCol, oldPr, maxHeader };
 }
 $('#tpl').onclick = async () => {
   const wb = new ExcelJS.Workbook();
   wb.addWorksheet('data').addRow(['station','river','latitude','longitude','date','discharge_m3s','stage_cm','TDS_mgL','EC_uScm','pH']);
-  download(await wb.xlsx.writeBuffer(), 'template.xlsx');
+  download(await wb.xlsx.writeBuffer(), 'template.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 };
 $('#run').onclick = async () => {
   const file = $('#file').files[0];
   if (!ready || !basin || !file) return log('ابتدا ورود، استخراج حوضه و انتخاب فایل');
   $('#run').disabled = true;
   try {
-    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer());
-    const ws = wb.worksheets[0], { samples, startCol } = readSheet(ws, $('#fmt').value);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await file.arrayBuffer());
+    const ws = wb.worksheets[0];
+    if (!ws) throw new Error('فایل اکسل شیت ندارد');
+    const sheetInfo = readSheet(ws, $('#fmt').value);
+    const samples = sheetInfo.samples;
+    if (!samples.length) throw new Error('هیچ ردیف نمونه معتبری پیدا نشد');
+
     const months = new Set();
     samples.forEach(s => { for (let i=1; i<=90; i++) months.add(iso(s.date - i*DAY).slice(0,7)); });
     const jobs = SOURCES.flatMap(src => [...months].map(month => ({ src, month })));
-    const daily = { IMERG:{}, CHIRPS:{} }; let done = 0, next = 0;
+    const daily = Object.fromEntries(SOURCES.map(s => [s.name, {}]));
+    let done = 0, next = 0;
     const worker = async () => {
       while (next < jobs.length){
         const { src, month } = jobs[next++];
         const values = await monthSeries(src, month);
-        values.forEach((v, i) => daily[src.name][`${month}-${String(i+1).padStart(2,'0')}`] = v);
+        values.forEach((v,i) => daily[src.name][`${month}-${String(i+1).padStart(2,'0')}`] = v);
         log(`دریافت بارش: ${++done} از ${jobs.length}`);
       }
     };
     await Promise.all([worker(), worker(), worker()]);
+
     const names = ['date_gregorian', ...SOURCES.flatMap(s => [`P30_${s.name}`, `P30_${s.name}_lag1`, `P30_${s.name}_lag2`])];
-    for (let c=startCol; c<=ws.columnCount; c++) for (let r=1; r<=ws.rowCount; r++) ws.getRow(r).getCell(c).value = null;
-    names.forEach((h, j) => ws.getRow(1).getCell(startCol+j).value = h);
+    let startCol;
+    if (sheetInfo.oldPr.length && Math.max(...sheetInfo.oldPr) === sheetInfo.maxHeader){
+      startCol = Math.min(...sheetInfo.oldPr);
+      for (let c=startCol; c<=sheetInfo.maxHeader; c++){
+        for (let r=1; r<=ws.rowCount; r++) ws.getRow(r).getCell(c).value = null;
+      }
+    } else {
+      sheetInfo.oldPr.forEach(c => {
+        for (let r=1; r<=ws.rowCount; r++) ws.getRow(r).getCell(c).value = null;
+      });
+      startCol = sheetInfo.maxHeader + 1;
+    }
+    names.forEach((h,j) => ws.getRow(1).getCell(startCol+j).value = h);
     samples.forEach(s => {
       const out = [iso(s.date), ...SOURCES.flatMap(src => [0,1,2].map(l => windowSum(daily[src.name], s.date, l)))];
-      out.forEach((v, j) => ws.getRow(s.r).getCell(startCol+j).value = v);
+      out.forEach((v,j) => ws.getRow(s.r).getCell(startCol+j).value = v);
     });
+
+    let mapEmbedded = false;
+    if ($('#embedMapXlsx').checked && basin){
+      try {
+        log('در حال ساخت تصویر نقشه GIS برای درج در اکسل...');
+        const { canvas } = await getGisCanvas(false);
+        const b64 = canvas.toDataURL('image/png').split(',')[1];
+        const imgId = wb.addImage({ base64: b64, extension:'png' });
+        const mapWs = wb.addWorksheet('map_gis');
+        mapWs.getCell('A1').value = 'GIS Catchment Map';
+        mapWs.addImage(imgId, {
+          tl:{ col:0.2, row:1.2 },
+          ext:{ width: 840, height: Math.round(840 * canvas.height / canvas.width) }
+        });
+        mapEmbedded = true;
+      } catch(e){ console.warn('map embed', e); }
+    }
+
     const info = wb.addWorksheet('method');
-    [['outlet_lat,outlet_lon,cells', basin.key], ['catchment_km2', Math.round(basin.area)],
-     ['flow_direction','WWF/HydroSHEDS/15DIR (about 450 m)'], ...SOURCES.map(s => [s.name, s.id]),
-     ['P30','sum of catchment-mean daily rain, days 1-30 before sampling (sampling day excluded, UTC days)'],
-     ['lag1 / lag2','days 31-60 / 61-90 before sampling']].forEach(r => info.addRow(r));
-    download(await wb.xlsx.writeBuffer(), 'water_quality_with_rain.xlsx');
-    log(`تمام شد: ${samples.length} ردیف`);
-  } catch(e){ console.error(e); log('خطا: ' + e.message + '\nبا زدن دوباره، از همان‌جا ادامه می‌دهد.'); }
-  $('#run').disabled = false;
+    [
+      ['outlet_lat,outlet_lon,cells', basin.key],
+      ['catchment_km2', Math.round(basin.area)],
+      ['catchment_cells', basin.cells.length],
+      ['flow_direction', 'WWF/HydroSHEDS/15DIR (about 450 m)'],
+      ...SOURCES.map(s => [s.name, s.id]),
+      ['P30', 'sum of catchment-mean daily rain, days 1-30 before sampling (sampling day excluded, UTC days)'],
+      ['lag1 / lag2', 'days 31-60 / 61-90 before sampling'],
+      ['gis_map_embedded', mapEmbedded ? 'yes (sheet: map_gis)' : 'no']
+    ].forEach(r => info.addRow(r));
+
+    download(await wb.xlsx.writeBuffer(), 'water_quality_with_rain.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    log(`تمام شد: ${samples.length} ردیف` + (mapEmbedded ? ' (نقشه GIS در شیت map_gis درج شد)' : ''));
+  } catch(e){
+    console.error(e);
+    log('خطا: ' + e.message + '\nبا زدن دوباره، از همان‌جا ادامه می‌دهد.');
+  } finally {
+    $('#run').disabled = false;
+  }
 };
 
-/* ---- Init ---- */
-map = L.map('map').setView([36.25, 53.4], 9);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution:'© OpenStreetMap' }).addTo(map);
-shapes = L.layerGroup().addTo(map);
+/* ---- Init token ---- */
 try {
-  const s = JSON.parse(localStorage.getItem(TOKEN_KEY));
-  if (s){ $('#pid').value = s.projectId; if (s.expiresAt - Date.now() > 60000) start(s); }
+  const raw = localStorage.getItem(TOKEN_KEY);
+  if (raw){
+    const s = JSON.parse(raw);
+    if (s){
+      $('#pid').value = s.projectId || '';
+      if (s.expiresAt - Date.now() > 60000) start(s);
+    }
+  }
 } catch(_){}
 </script>
 </body>
