@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>افزودن بارش حوضه به فایل کیفیت آب</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:light dark}
+body{font-family:Tahoma,sans-serif;max-width:640px;margin:auto;padding:12px;line-height:1.8}
+input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:8px;margin:4px 0}
+#map{height:300px;direction:ltr}
+#log{white-space:pre-wrap;font-size:13px}
+</style>
+</head>
+<body>
+<h3>بارش حوضهٔ بالادست برای هر نمونه</h3>
+<label>Project ID<input id="pid" dir="ltr"></label>
+<button id="login">۱. ورود با گوگل</button>
+<label>عرض ایستگاه<input id="lat" type="number" step="any" value="36.24583"></label>
+<label>طول ایستگاه<input id="lon" type="number" step="any" value="53.31917"></label>
+<label>شعاع جست‌وجوی آبراهه (سلول ۴۵۰ متری)<input id="snap" type="number" value="3"></label>
+<button id="basin">۲. استخراج حوضه</button>
+<div id="map"></div>
+<label>قالب فایل<select id="fmt"><option value="own">فایل ما (Sal-B, Mah-B, Rooz-B)</option><option value="std">استاندارد (ستون date میلادی)</option></select></label>
+<button id="tpl">دانلود نمونهٔ قالب استاندارد</button>
+<input id="file" type="file" accept=".xlsx">
+<button id="run">۳. محاسبهٔ بارش و دریافت اکسل</button>
+<div id="log"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@google/earthengine@1.7.57/build/ee_api_js.js"></script>
+<script src="https://accounts.google.com/gsi/client"></script>
+<script>
+const CLIENT_ID = '661288150280-n34i1p02hje5anpe68p2q0dve60v5hh4.apps.googleusercontent.com';
+const TOKEN_KEY = 'gee-token-v1';          // shared with the main page
+const SOURCES = [
+  { name:'IMERG',  id:'NASA/GPM_L3/IMERG_V07',    band:'precipitation', factor:0.5 }, // mm/h, half-hourly
+  { name:'CHIRPS', id:'UCSB-CHG/CHIRPS/DAILY',    band:'precipitation', factor:1 }    // mm/day
+];
+const DAY = 86400000, $ = s => document.querySelector(s);
+const log = t => $('#log').textContent = t;
+const iso = t => new Date(t).toISOString().slice(0,10);
+let ready = false, basin = null, map, shapes;
+
+/* ---- Jalali to Gregorian (UTC milliseconds) ---- */
+function jalali(jy, jm, jd){
+  jy += 1595;
+  let days = -355668 + 365*jy + Math.floor(jy/33)*8 + Math.floor((jy%33+3)/4) + jd + (jm<7 ? (jm-1)*31 : (jm-7)*30+186);
+  let gy = 400*Math.floor(days/146097); days %= 146097;
+  if (days > 36524){ gy += 100*Math.floor(--days/36524); days %= 36524; if (days >= 365) days++; }
+  gy += 4*Math.floor(days/1461); days %= 1461;
+  if (days > 365){ gy += Math.floor((days-1)/365); days = (days-1)%365; }
+  return Date.UTC(gy, 0, 1) + days*DAY;
+}
+
+/* ---- Session ---- */
+function start(s){
+  ee.data.setAuthToken(CLIENT_ID, 'Bearer', s.token, Math.floor((s.expiresAt-Date.now())/1000), [], () => {
+    ee.data.setProject(s.projectId);
+    ee.initialize(null, null, () => { ready = true; log('متصل شد'); }, e => log('خطای اتصال: ' + e), null, s.projectId);
+  }, false);
+}
+$('#login').onclick = () => {
+  const projectId = $('#pid').value.trim();
+  if (!projectId) return log('Project ID را وارد کنید');
+  google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID,
+    scope: 'https://www.googleapis.com/auth/earthengine https://www.googleapis.com/auth/cloud-platform',
+    callback: r => {
+      if (!r.access_token) return log('ورود انجام نشد');
+      const s = { token:r.access_token, expiresAt:Date.now()+r.expires_in*1000, clientId:CLIENT_ID, projectId };
+      localStorage.setItem(TOKEN_KEY, JSON.stringify(s)); start(s);
+    }
+  }).requestAccessToken({ prompt:'' });
+};
+const evaluate = obj => new Promise((res, rej) => obj.evaluate((v, e) => e ? rej(new Error(e)) : res(v)));
+
+/* ---- Catchment: HydroSHEDS 15 arc-second flow direction ---- */
+function trace(dir, acc, row, col, radius){
+  const H = dir.length, W = dir[0].length;
+  let best = [row, col];
+  for (let r=row-radius; r<=row+radius; r++) for (let c=col-radius; c<=col+radius; c++)
+    if (acc[r]?.[c] > acc[best[0]][best[1]]) best = [r, c];
+  // ESRI D8 codes and the step each one takes (row, column)
+  const step = {1:[0,1],2:[1,1],4:[1,0],8:[1,-1],16:[0,-1],32:[-1,-1],64:[-1,0],128:[-1,1]};
+  const inside = new Set([best[0]*W+best[1]]), stack = [best];
+  let edge = false;
+  while (stack.length){
+    const [r, c] = stack.pop();
+    if (r===0 || c===0 || r===H-1 || c===W-1) edge = true;
+    for (const [code, [dr, dc]] of Object.entries(step)){
+      const y = r-dr, x = c-dc, k = y*W+x;            // neighbour that would drain into (r,c)
+      if (dir[y]?.[x] === +code && !inside.has(k)){ inside.add(k); stack.push([y, x]); }
+    }
+  }
+  return { best, inside, edge, W };
+}
+$('#basin').onclick = async () => {
+  if (!ready) return log('اول وارد شوید');
+  const lat = +$('#lat').value, lon = +$('#lon').value, n = 240;
+  const west = Math.floor((lon-0.5)*n)/n, east = west+1.8, north = Math.ceil((lat+0.6)*n)/n, south = north-1.2;
+  try {
+    log('دریافت جهت جریان...');
+    const img = ee.Image('WWF/HydroSHEDS/15DIR').select([0],['dir']).addBands(ee.Image('WWF/HydroSHEDS/15ACC').select([0],['acc']));
+    const p = (await evaluate(img.sampleRectangle(ee.Geometry.Rectangle([west,south,east,north], null, false), 0))).properties;
+    const t = trace(p.dir, p.acc, Math.floor((north-lat)*n), Math.floor((lon-west)*n), +$('#snap').value);
+    const rows = {};
+    t.inside.forEach(k => (rows[Math.floor(k/t.W)] ||= []).push(k % t.W));
+    const rects = []; let area = 0;
+    for (const r in rows){                          // merge neighbouring cells of a row into one rectangle
+      const cols = rows[r].sort((a,b) => a-b), top = north - r/n, bottom = top - 1/n;
+      area += cols.length * (111.32/n)**2 * Math.cos((top+bottom)/2*Math.PI/180);
+      let a = cols[0];
+      cols.forEach((c, i) => { if (cols[i+1] !== c+1){ rects.push([west+a/n, bottom, west+(c+1)/n, top]); a = cols[i+1]; } });
+    }
+    const outLat = north-(t.best[0]+0.5)/n, outLon = west+(t.best[1]+0.5)/n;
+    basin = { rects, area, key: [outLat, outLon, t.inside.size].join() };
+    shapes.clearLayers();
+    rects.forEach(([w,s,e,nn]) => L.rectangle([[s,w],[nn,e]], { stroke:false, fillOpacity:0.4 }).addTo(shapes));
+    L.marker([lat,lon]).addTo(shapes); L.circleMarker([outLat,outLon], { color:'red' }).addTo(shapes);
+    map.fitBounds(L.featureGroup(shapes.getLayers()).getBounds());
+    log(`مساحت حوضه: ${area.toFixed(0)} کیلومتر مربع\nنقطهٔ خروجی (قرمز): ${outLat.toFixed(4)}, ${outLon.toFixed(4)}` + (t.edge ? '\n⚠ حوضه از محدودهٔ دریافت‌شده بیرون زده است' : ''));
+  } catch(e){ log('خطا: ' + e.message); }
+};
+
+/* ---- Daily catchment-mean rainfall, one request per month ---- */
+async function monthSeries(src, month){
+  const cacheKey = `rain|${src.name}|${basin.key}|${month}`, saved = localStorage.getItem(cacheKey);
+  if (saved) return JSON.parse(saved);
+  const geom = ee.Geometry.MultiPolygon(basin.rects.map(([w,s,e,n]) => [[[w,s],[e,s],[e,n],[w,n]]]), null, false);
+  const first = ee.Date(month + '-01'), col = ee.ImageCollection(src.id).select(src.band);
+  const days = first.advance(1,'month').difference(first,'day');
+  const list = ee.List.sequence(0, days.subtract(1)).map(i => {
+    const d = first.advance(i,'day'), part = col.filterDate(d, d.advance(1,'day'));
+    const mean = part.sum().multiply(src.factor).reduceRegion({ reducer:ee.Reducer.mean(), geometry:geom, scale:1000, maxPixels:1e9 });
+    return ee.Algorithms.If(part.size().gt(0), mean.get(src.band), -1);
+  });
+  const values = await evaluate(list);
+  try { localStorage.setItem(cacheKey, JSON.stringify(values)); } catch(_){}
+  return values;
+}
+// window 0 = days 1-30 before sampling, 1 = days 31-60, 2 = days 61-90
+function windowSum(daily, date, lag){
+  let sum = 0;
+  for (let i = lag*30+1; i <= lag*30+30; i++){
+    const v = daily[iso(date - i*DAY)];
+    if (v == null || v < 0) return null;            // never report a partial total
+    sum += v;
+  }
+  return Math.round(sum*10)/10;
+}
+
+/* ---- Excel ---- */
+const value = cell => cell.value?.result ?? cell.value;
+function readSheet(ws, fmt){
+  const col = {};
+  ws.getRow(1).eachCell((c, i) => col[String(value(c)).trim().toLowerCase()] ??= i);
+  const need = fmt === 'own' ? ['sal-b','mah-b','rooz-b'] : ['date'];
+  const missing = need.filter(h => !col[h]);
+  if (missing.length) throw new Error('ستون پیدا نشد: ' + missing.join(', '));
+  const samples = [];
+  for (let r=2; r<=ws.rowCount; r++){
+    const v = need.map(h => value(ws.getRow(r).getCell(col[h])));
+    if (v.some(x => x == null || x === '')) continue;
+    let date;
+    if (fmt === 'own'){
+      let [y,m,d] = v.map(Number); if (y < 100) y += y > 50 ? 1300 : 1400; else if (y < 1000) y += 1000;   // 402 means 1402
+      if (y < 1300 || y > 1500 || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) throw new Error('تاریخ نامعتبر در ردیف ' + r);
+      date = jalali(y,m,d);
+    } else date = Date.parse(v[0] instanceof Date ? v[0].toISOString().slice(0,10) : v[0]);
+    if (!Number.isFinite(date)) throw new Error('تاریخ نامعتبر در ردیف ' + r);
+    samples.push({ r, date });
+  }
+  const old = Object.entries(col).filter(([h]) => /^pr(-\d+)?$/.test(h)).map(e => e[1]);
+  const headers = Object.values(col);
+  return { samples, startCol: old.length ? Math.min(...old) : Math.max(...headers)+1 };
+}
+function download(buffer, name){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buffer])); a.download = name; a.click();
+}
+$('#tpl').onclick = async () => {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('data').addRow(['station','river','latitude','longitude','date','discharge_m3s','stage_cm','TDS_mgL','EC_uScm','pH']);
+  download(await wb.xlsx.writeBuffer(), 'template.xlsx');
+};
+$('#run').onclick = async () => {
+  const file = $('#file').files[0];
+  if (!ready || !basin || !file) return log('ابتدا ورود، استخراج حوضه و انتخاب فایل');
+  $('#run').disabled = true;
+  try {
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer());
+    const ws = wb.worksheets[0], { samples, startCol } = readSheet(ws, $('#fmt').value);
+    const months = new Set();
+    samples.forEach(s => { for (let i=1; i<=90; i++) months.add(iso(s.date - i*DAY).slice(0,7)); });
+    const jobs = SOURCES.flatMap(src => [...months].map(month => ({ src, month })));
+    const daily = { IMERG:{}, CHIRPS:{} }; let done = 0, next = 0;
+    const worker = async () => {
+      while (next < jobs.length){
+        const { src, month } = jobs[next++];
+        const values = await monthSeries(src, month);
+        values.forEach((v, i) => daily[src.name][`${month}-${String(i+1).padStart(2,'0')}`] = v);
+        log(`دریافت بارش: ${++done} از ${jobs.length}`);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    const names = ['date_gregorian', ...SOURCES.flatMap(s => [`P30_${s.name}`, `P30_${s.name}_lag1`, `P30_${s.name}_lag2`])];
+    for (let c=startCol; c<=ws.columnCount; c++) for (let r=1; r<=ws.rowCount; r++) ws.getRow(r).getCell(c).value = null;
+    names.forEach((h, j) => ws.getRow(1).getCell(startCol+j).value = h);
+    samples.forEach(s => {
+      const out = [iso(s.date), ...SOURCES.flatMap(src => [0,1,2].map(l => windowSum(daily[src.name], s.date, l)))];
+      out.forEach((v, j) => ws.getRow(s.r).getCell(startCol+j).value = v);
+    });
+    const info = wb.addWorksheet('method');
+    [['outlet_lat,outlet_lon,cells', basin.key], ['catchment_km2', Math.round(basin.area)],
+     ['flow_direction','WWF/HydroSHEDS/15DIR (about 450 m)'], ...SOURCES.map(s => [s.name, s.id]),
+     ['P30','sum of catchment-mean daily rain, days 1-30 before sampling (sampling day excluded, UTC days)'],
+     ['lag1 / lag2','days 31-60 / 61-90 before sampling']].forEach(r => info.addRow(r));
+    download(await wb.xlsx.writeBuffer(), 'water_quality_with_rain.xlsx');
+    log(`تمام شد: ${samples.length} ردیف`);
+  } catch(e){ console.error(e); log('خطا: ' + e.message + '\nبا زدن دوباره، از همان‌جا ادامه می‌دهد.'); }
+  $('#run').disabled = false;
+};
+
+/* ---- Init ---- */
+map = L.map('map').setView([36.25, 53.4], 9);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution:'© OpenStreetMap' }).addTo(map);
+shapes = L.layerGroup().addTo(map);
+try {
+  const s = JSON.parse(localStorage.getItem(TOKEN_KEY));
+  if (s){ $('#pid').value = s.projectId; if (s.expiresAt - Date.now() > 60000) start(s); }
+} catch(_){}
+</script>
+</body>
+</html>
