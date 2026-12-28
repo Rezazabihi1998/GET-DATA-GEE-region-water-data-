@@ -10,7 +10,9 @@
 body{font-family:Tahoma,sans-serif;max-width:640px;margin:auto;padding:12px;line-height:1.8}
 input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:8px;margin:4px 0}
 #map{height:300px;direction:ltr}
-#log{white-space:pre-wrap;font-size:13px}
+body{padding-bottom:40vh}
+#log{position:fixed;bottom:0;left:0;right:0;z-index:2000;max-height:35vh;overflow:auto;padding:10px;white-space:pre-wrap;font-size:14px;background:#0b4f5c;color:#fff}
+#log:empty{display:none}
 </style>
 </head>
 <body>
@@ -43,6 +45,8 @@ const DAY = 86400000, $ = s => document.querySelector(s);
 const log = t => $('#log').textContent = t;
 const iso = t => new Date(t).toISOString().slice(0,10);
 let ready = false, basin = null, map, shapes;
+addEventListener('error', e => log('خطای برنامه: ' + e.message));
+addEventListener('unhandledrejection', e => log('خطا: ' + (e.reason?.message || e.reason)));
 
 /* ---- Jalali to Gregorian (UTC milliseconds) ---- */
 function jalali(jy, jm, jd){
@@ -73,6 +77,7 @@ $('#login').onclick = () => {
       const s = { token:r.access_token, expiresAt:Date.now()+r.expires_in*1000, clientId:CLIENT_ID, projectId };
       localStorage.setItem(TOKEN_KEY, JSON.stringify(s)); start(s);
     }
+    , error_callback: e => log('پنجرهٔ ورود باز نشد یا بسته شد: ' + e.type)
   }).requestAccessToken({ prompt:'' });
 };
 const evaluate = obj => new Promise((res, rej) => obj.evaluate((v, e) => e ? rej(new Error(e)) : res(v)));
@@ -98,13 +103,16 @@ function trace(dir, acc, row, col, radius){
   return { best, inside, edge, W };
 }
 $('#basin').onclick = async () => {
-  if (!ready) return log('اول وارد شوید');
+  if (!ready) return log('اتصال برقرار نیست (ورود حدود یک ساعت اعتبار دارد). دکمهٔ «۱. ورود با گوگل» را بزنید و منتظر «متصل شد» بمانید.');
   const lat = +$('#lat').value, lon = +$('#lon').value, n = 240;
   const west = Math.floor((lon-0.5)*n)/n, east = west+1.8, north = Math.ceil((lat+0.6)*n)/n, south = north-1.2;
+  $('#basin').disabled = true;
   try {
-    log('دریافت جهت جریان...');
+    log('دریافت جهت جریان... ممکن است تا دو دقیقه طول بکشد');
     const img = ee.Image('WWF/HydroSHEDS/15DIR').select([0],['dir']).addBands(ee.Image('WWF/HydroSHEDS/15ACC').select([0],['acc']));
-    const p = (await evaluate(img.sampleRectangle(ee.Geometry.Rectangle([west,south,east,north], null, false), 0))).properties;
+    const request = evaluate(img.sampleRectangle(ee.Geometry.Rectangle([west,south,east,north], null, false), 0));
+    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('پاسخی از Earth Engine نیامد؛ VPN را بررسی و دوباره تلاش کنید')), 120000));
+    const p = (await Promise.race([request, timeout])).properties;
     const t = trace(p.dir, p.acc, Math.floor((north-lat)*n), Math.floor((lon-west)*n), +$('#snap').value);
     const rows = {};
     t.inside.forEach(k => (rows[Math.floor(k/t.W)] ||= []).push(k % t.W));
@@ -123,6 +131,7 @@ $('#basin').onclick = async () => {
     map.fitBounds(L.featureGroup(shapes.getLayers()).getBounds());
     log(`مساحت حوضه: ${area.toFixed(0)} کیلومتر مربع\nنقطهٔ خروجی (قرمز): ${outLat.toFixed(4)}, ${outLon.toFixed(4)}` + (t.edge ? '\n⚠ حوضه از محدودهٔ دریافت‌شده بیرون زده است' : ''));
   } catch(e){ log('خطا: ' + e.message); }
+  $('#basin').disabled = false;
 };
 
 /* ---- Daily catchment-mean rainfall, one request per month ---- */
