@@ -838,7 +838,8 @@ async function exportTable(){
       setStatus('ارسال شد به Drive');
     } else {
       const url = await withTimeout(
-        getDownloadURL(samples, { format: 'CSV' }),
+        new Promise((res, rej) =>   // tables take positional arguments, unlike images
+          samples.getDownloadURL('CSV', null, 'water_samples', (u, e) => e ? rej(new Error(e)) : res(u))),
         90000, 'GEE پاسخ نداد'
       );
       triggerDownload(url, 'water_samples.csv');
@@ -862,10 +863,10 @@ function taskStateLabel(s){
 async function refreshTasks(){
   if (!eeReady) return;
   try {
-    const tasks = await new Promise((res, rej) =>
+    const response = await new Promise((res, rej) =>
       ee.data.getTaskList((t, e) => e ? rej(new Error(errMsg(e))) : res(t))
     );
-    const exportTasks = (tasks || []).filter(t => t.type && String(t.type).startsWith('EXPORT'));
+    const exportTasks = ((response && response.tasks) || []).filter(t => String(t.task_type || '').startsWith('EXPORT'));
     if (!exportTasks.length){
       $('#taskList').innerHTML = '<div class="help">تسک صادراتی ثبت نشده.</div>';
       return;
@@ -873,7 +874,7 @@ async function refreshTasks(){
     exportTasks.sort((a, b) => (b.creation_timestamp_ms || 0) - (a.creation_timestamp_ms || 0));
     $('#taskList').innerHTML = exportTasks.slice(0, 15).map(t =>
       `<div class="task-item">
-        <span class="name" title="${esc(t.id || '')}">${esc(t.name || t.id || '—')}</span>
+        <span class="name" title="${esc(t.id || '')}">${esc(t.description || t.id || '—')}</span>
         <span class="state state-${esc(t.state || '')}">${esc(taskStateLabel(t.state))}</span>
       </div>`
     ).join('');
