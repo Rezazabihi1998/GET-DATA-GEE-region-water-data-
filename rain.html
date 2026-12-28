@@ -69,7 +69,6 @@ function start(s){
     setTimeout(() => { if (!ready) fail('پاسخی از Earth Engine نیامد؛ VPN را بررسی و دوباره وارد شوید'); }, 90000);
     try {
       ee.data.setAuthToken(CLIENT_ID, 'Bearer', s.token, Math.floor((s.expiresAt-Date.now())/1000), [], () => {
-        ee.data.setProject(s.projectId);
         ee.initialize(null, null, () => { ready = true; conn('متصل شد ✓'); resolve(); }, e => fail(e?.message || e), null, s.projectId);
       }, false);
     } catch(e){ fail(e.message); }
