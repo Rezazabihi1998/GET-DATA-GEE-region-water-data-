@@ -11,8 +11,8 @@ body{font-family:Tahoma,sans-serif;max-width:640px;margin:auto;padding:12px;line
 input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:8px;margin:4px 0}
 #map{height:300px;direction:ltr}
 body{padding-bottom:40vh}
-#log{position:fixed;bottom:0;left:0;right:0;z-index:2000;max-height:35vh;overflow:auto;padding:10px;white-space:pre-wrap;font-size:14px;background:#0b4f5c;color:#fff}
-#log:empty{display:none}
+#bar{position:fixed;bottom:0;left:0;right:0;z-index:2000;max-height:35vh;overflow:auto;padding:10px;white-space:pre-wrap;font-size:14px;background:#0b4f5c;color:#fff}
+#conn{font-weight:bold}
 </style>
 </head>
 <body>
@@ -28,7 +28,7 @@ body{padding-bottom:40vh}
 <button id="tpl">دانلود نمونهٔ قالب استاندارد</button>
 <input id="file" type="file" accept=".xlsx">
 <button id="run">۳. محاسبهٔ بارش و دریافت اکسل</button>
-<div id="log"></div>
+<div id="bar"><div id="conn">اتصال: وارد نشده‌اید</div><div id="log"></div></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
@@ -60,24 +60,34 @@ function jalali(jy, jm, jd){
 }
 
 /* ---- Session ---- */
+const conn = t => $('#conn').textContent = 'اتصال: ' + t;    // never overwritten by other messages
+let connecting = null;
 function start(s){
-  ee.data.setAuthToken(CLIENT_ID, 'Bearer', s.token, Math.floor((s.expiresAt-Date.now())/1000), [], () => {
-    ee.data.setProject(s.projectId);
-    ee.initialize(null, null, () => { ready = true; log('متصل شد'); }, e => log('خطای اتصال: ' + e), null, s.projectId);
-  }, false);
+  ready = false; conn('ورود انجام شد، در حال اتصال به Earth Engine...');
+  connecting = new Promise(resolve => {
+    const fail = m => { conn('خطا: ' + m); resolve(); };
+    setTimeout(() => { if (!ready) fail('پاسخی از Earth Engine نیامد؛ VPN را بررسی و دوباره وارد شوید'); }, 90000);
+    try {
+      ee.data.setAuthToken(CLIENT_ID, 'Bearer', s.token, Math.floor((s.expiresAt-Date.now())/1000), [], () => {
+        ee.data.setProject(s.projectId);
+        ee.initialize(null, null, () => { ready = true; conn('متصل شد ✓'); resolve(); }, e => fail(e?.message || e), null, s.projectId);
+      }, false);
+    } catch(e){ fail(e.message); }
+  });
 }
 $('#login').onclick = () => {
   const projectId = $('#pid').value.trim();
   if (!projectId) return log('Project ID را وارد کنید');
+  conn('منتظر انتخاب حساب در پنجرهٔ گوگل...');
   google.accounts.oauth2.initTokenClient({
     client_id: CLIENT_ID,
     scope: 'https://www.googleapis.com/auth/earthengine https://www.googleapis.com/auth/cloud-platform',
     callback: r => {
-      if (!r.access_token) return log('ورود انجام نشد');
+      if (!r.access_token) return conn('ورود انجام نشد: ' + (r.error || 'بدون توکن'));
       const s = { token:r.access_token, expiresAt:Date.now()+r.expires_in*1000, clientId:CLIENT_ID, projectId };
       localStorage.setItem(TOKEN_KEY, JSON.stringify(s)); start(s);
     }
-    , error_callback: e => log('پنجرهٔ ورود باز نشد یا بسته شد: ' + e.type)
+    , error_callback: e => conn('پنجرهٔ ورود باز نشد یا بسته شد: ' + e.type)
   }).requestAccessToken({ prompt:'' });
 };
 const evaluate = obj => new Promise((res, rej) => obj.evaluate((v, e) => e ? rej(new Error(e)) : res(v)));
@@ -103,7 +113,8 @@ function trace(dir, acc, row, col, radius){
   return { best, inside, edge, W };
 }
 $('#basin').onclick = async () => {
-  if (!ready) return log('اتصال برقرار نیست (ورود حدود یک ساعت اعتبار دارد). دکمهٔ «۱. ورود با گوگل» را بزنید و منتظر «متصل شد» بمانید.');
+  if (connecting && !ready){ log('صبر کنید تا اتصال کامل شود...'); await connecting; }
+  if (!ready) return log('اتصال برقرار نیست. خط «اتصال» را بخوانید و دوباره «۱. ورود با گوگل» را بزنید.');
   const lat = +$('#lat').value, lon = +$('#lon').value, n = 240;
   const west = Math.floor((lon-0.5)*n)/n, east = west+1.8, north = Math.ceil((lat+0.6)*n)/n, south = north-1.2;
   $('#basin').disabled = true;
